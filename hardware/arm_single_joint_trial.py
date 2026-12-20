@@ -40,19 +40,33 @@ def trial(sdk, port, servo_id, direction, delta, speed):
         comm, error = packet.write2ByteTxRx(port, servo_id, address, value)
         if comm != sdk.COMM_SUCCESS or error != 0:
             raise IOError("servo write response failed at address {}".format(address))
-    after = []
-    settled = 0
-    for index in range(20):
-        time.sleep(0.1)
-        after.append(read())
-        if abs(after[-1][0] - goal) <= 1 and after[-1][1] == 0:
-            settled += 1
-        else:
-            settled = 0
-        if settled >= 3:
-            break
-    return dict(servo_id=servo_id, before=before, goal=goal, after=after,
-                reached=settled >= 3)
+
+    def wait_at(target):
+        feedback = []
+        settled = 0
+        for index in range(20):
+            time.sleep(0.1)
+            feedback.append(read())
+            if abs(feedback[-1][0] - target) <= 1 and feedback[-1][1] == 0:
+                settled += 1
+            else:
+                settled = 0
+            if settled >= 3:
+                break
+        return feedback, settled >= 3
+
+    outbound, reached = wait_at(goal)
+    record = dict(servo_id=servo_id, before=before, goal=goal,
+                  outbound=outbound, reached=reached, restored=False)
+    if not reached:
+        return record
+    # Return only after the short outbound motion was positively observed.
+    comm, error = packet.write2ByteTxRx(port, servo_id, 42, current)
+    if comm != sdk.COMM_SUCCESS or error != 0:
+        raise IOError("return write response failed")
+    inbound, restored = wait_at(current)
+    record.update(inbound=inbound, restored=restored)
+    return record
 
 
 def main(argv=None):
@@ -77,8 +91,8 @@ def main(argv=None):
                        1 if args.direction == "plus" else -1,
                        args.delta, args.speed)
         print(result)
-        if not result["reached"]:
-            raise RuntimeError("goal not verified, use physical power switch")
+        if not result["restored"]:
+            raise RuntimeError("initial position not verified, use physical power switch")
     finally:
         if port.is_open:
             port.closePort()

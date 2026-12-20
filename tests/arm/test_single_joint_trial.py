@@ -15,18 +15,20 @@ class SingleJointTrial(unittest.TestCase):
             raw & ~(1 << bit)) if raw & (1 << bit) else raw
         self.packet.read4ByteTxRx.side_effect = [
             (514, 0, 0), (514, 0, 0), (514, 0, 0),
-            (519, 0, 0), (519, 0, 0), (519, 0, 0)]
+            (519, 0, 0), (519, 0, 0), (519, 0, 0),
+            (514, 0, 0), (514, 0, 0), (514, 0, 0)]
         self.packet.write2ByteTxRx.return_value = (0, 0)
 
     @patch("hardware.arm_single_joint_trial.time.sleep")
     def test_bounded_single_joint(self, unused_sleep):
         result = trial(self.sdk, Mock(), 1, 1, 5, 50)
         self.assertTrue(result["reached"])
+        self.assertTrue(result["restored"])
         self.assertEqual(result["goal"], 519)
-        self.assertEqual(self.packet.write2ByteTxRx.call_count, 2)
+        self.assertEqual(self.packet.write2ByteTxRx.call_count, 3)
         self.assertEqual(
             [call.args[2:] for call in self.packet.write2ByteTxRx.call_args_list],
-            [(46, 50), (42, 519)])
+            [(46, 50), (42, 519), (42, 514)])
 
     @patch("hardware.arm_single_joint_trial.time.sleep")
     def test_no_write_on_unstable_feedback(self, unused_sleep):
@@ -48,6 +50,15 @@ class SingleJointTrial(unittest.TestCase):
         self.packet.write2ByteTxRx.side_effect = [(0, 0), (-6, 0)]
         with self.assertRaises(IOError):
             trial(self.sdk, Mock(), 1, 1, 5, 50)
+        self.assertEqual(self.packet.write2ByteTxRx.call_count, 2)
+
+    @patch("hardware.arm_single_joint_trial.time.sleep")
+    def test_no_return_command_without_outbound_confirmation(self, unused_sleep):
+        self.packet.read4ByteTxRx.side_effect = (
+            [(514, 0, 0)] * 3 + [(516, 0, 0)] * 20)
+        result = trial(self.sdk, Mock(), 1, 1, 5, 50)
+        self.assertFalse(result["reached"])
+        self.assertFalse(result["restored"])
         self.assertEqual(self.packet.write2ByteTxRx.call_count, 2)
 
 
