@@ -16,6 +16,7 @@ class Dashboard(QtWidgets.QWidget):
     def __init__(self, model, signals):
         super().__init__()
         self.model = model
+        self.moving = None
         self.setWindowTitle("RE:PAIR   /   SIMULATION")
         self.resize(800, 540)
         layout = QtWidgets.QVBoxLayout(self)
@@ -35,8 +36,8 @@ class Dashboard(QtWidgets.QWidget):
                 elif name in ("AUTO", "MANUAL"):
                     button.clicked.connect(lambda checked=False, n=name: model.select(n))
                 else:
-                    button.pressed.connect(lambda n=name: model.move(n))
-                    button.released.connect(model.stop)
+                    button.pressed.connect(lambda n=name: self.press_move(n))
+                    button.released.connect(lambda n=name: self.release_move(n))
         self.events = QtWidgets.QPlainTextEdit()
         self.events.setReadOnly(True)
         layout.addWidget(self.events)
@@ -46,6 +47,16 @@ class Dashboard(QtWidgets.QWidget):
         self.timer.timeout.connect(self.refresh)
         self.timer.start(200)
         self.refresh()
+
+    def press_move(self, direction):
+        if self.moving is None and self.model.move(direction):
+            self.moving = direction
+
+    def release_move(self, direction):
+        if self.moving == direction:
+            self.moving = None
+            if self.model.control == "MANUAL":
+                self.model.stop()
 
     @QtCore.Slot(bool)
     def link(self, connected):

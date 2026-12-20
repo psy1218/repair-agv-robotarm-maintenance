@@ -11,8 +11,8 @@ from central.scheduler import Central, stamp
 from common.mqtt import PREFIX, TOPICS
 
 
-@unittest.skipUnless(importlib.util.find_spec("PySide6") and importlib.util.find_spec("paho"),
-                     "requires PySide6 and paho-mqtt")
+@unittest.skipUnless(any(importlib.util.find_spec(p) for p in ("PySide6", "PySide2"))
+                     and importlib.util.find_spec("paho"), "requires PySide and paho-mqtt")
 class DashboardTest(unittest.TestCase):
     def test_callbacks_and_controls(self):
         os.environ["QT_QPA_PLATFORM"] = "offscreen"
@@ -29,9 +29,11 @@ class DashboardTest(unittest.TestCase):
         self.addCleanup(window.close)
         client = Mock()
         client.subscribe.return_value = (0, 1)
+        reasons = [SimpleNamespace(value=qos) for _, qos in broker.subscriptions]
 
         def callbacks():
             broker.connect(client, None, None, SimpleNamespace(is_failure=False), None)
+            broker.client.on_subscribe(client, None, 1, reasons, None)
             frame = dict(agv_id="AGV-01", boot_id="b", execution_mode="SIMULATION",
                          timestamp=stamp(c.utc()), status="online")
             msg = SimpleNamespace(topic=PREFIX + "availability", retain=False,
@@ -48,7 +50,12 @@ class DashboardTest(unittest.TestCase):
         window.refresh()
         self.assertIn("AGV b", window.summary.text())
         buttons = {b.text(): b for b in window.findChildren(QtWidgets.QPushButton)}
+        buttons["LEFT"].click()
+        c.publish.assert_not_called()
         buttons["STOP"].click()
         self.assertEqual(json.loads(c.publish.call_args.args[1])["cmd_string"], "STOP")
+        reasons[0].value = 128
+        broker.client.on_subscribe(client, None, 1, reasons, None)
+        self.assertFalse(c.connected)
         broker.client.on_disconnect()
         self.assertFalse(c.connected)

@@ -180,6 +180,23 @@ class TestCentral(unittest.TestCase):
         self.assertFalse(self.c.ready())
         self.assertIsNone(self.c.active)
 
+    def test_disconnect_cancels_pending_dispatch(self):
+        self.fault()
+        self.c.link(False)
+        self.c.link(True)
+        self.feed("availability", self.online)
+        self.feed("agv_status", self.idle)
+        self.c.tick()
+        self.assertEqual(self.c.control, "HOLD")
+        self.assertFalse(self.c.queue)
+        self.assertFalse(self.sent)
+
+    def test_lost_task_during_verification(self):
+        self.success()
+        self.feed("agv_status", dict(self.idle, sequence=3))
+        self.assertIsNone(self.c.active)
+        self.assertEqual(self.sent[-1]["cmd_string"], "STOP")
+
     def test_lwt(self):
         self.dispatch()
         self.feed("availability", dict(self.online, status="offline", timestamp=stamp(0)))

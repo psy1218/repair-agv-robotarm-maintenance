@@ -38,6 +38,11 @@ class Central:
         self.log.append(stamp(self.utc())[11:19] + " " + message)
 
     def link(self, connected):
+        if not connected and self.connected:
+            self.control = "HOLD"
+            for task in self.queue:
+                self.save(task, "ABORTED")
+            self.queue.clear()
         self.connected = connected
         self.record("MQTT connected" if connected else "MQTT disconnected")
         self.reset_agv("connection changed")
@@ -181,7 +186,9 @@ class Central:
                 self.acked = True
                 self.deadline = self.clock() + self.cfg["task_sec"]
                 self.record("ACK")
-        if frame["mode"] != "AUTO":
+        if self.acked and frame["task_id"] != task["task_id"]:
+            self.stop("AGV task mismatch")
+        elif frame["mode"] != "AUTO":
             self.stop("manual conflict")
         elif frame["task_id"] == task["task_id"]:
             state = frame["state"]

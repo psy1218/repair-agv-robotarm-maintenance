@@ -2,6 +2,8 @@
 
 기준 커밋 `680b694` · CR-04-002 · **SIMULATION 전용 / HARDWARE_NOT_TESTED**
 
+[Raspberry Pi 5 배포 및 현장 검증](PI5.md)
+
 ## Windows PC 실행
 
 저장소 루트에서 Python 3.12로 실행한다. 아래 설치 명령은 최초 1회만 사용한다.
@@ -33,7 +35,15 @@ python3.12 -B -m unittest discover -s tests/integration
 python3.12 -B -m simulator.scenario_runner
 ```
 
-브로커 없이 Equipment, TaskExecutor, Navigation, Arm과 모의 publish를 사용한다. Qt 테스트는 offscreen에서 paho 콜백과 버튼을 확인한다. PySide6 또는 paho가 없으면 화면 테스트는 건너뛴다.
+기본 테스트는 브로커 없이 Equipment, TaskExecutor, Navigation, Arm과 모의 publish를 사용한다. Qt 테스트는 offscreen에서 paho 콜백과 버튼을 확인한다. PySide 바인딩 또는 paho가 없으면 화면 테스트는 건너뛴다.
+
+별도 TCP 테스트는 Python 3.12에서 127.0.0.1 포트 28883에 임시 aMQTT를 실행한다. 기본 테스트와 배포에는 aMQTT가 필요 없다. 새 PowerShell 창에서 실행한다.
+
+```powershell
+central/.venv/Scripts/python.exe -m pip install --target central/.venv/broker-test amqtt==0.12.2
+$env:PYTHONPATH='.;central/.venv/broker-test'
+central/.venv/Scripts/python.exe -B tests/central/loopback.py
+```
 
 첫 검증에서 센서 대기 중 모의 주행 상태가 0.5초 유효시간을 넘어 verified가 거절됐다. 테스트가 0.25초마다 주행 상태를 갱신하도록 수정했다. 공통 코드 변경은 없다.
 
