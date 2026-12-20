@@ -6,13 +6,15 @@ import argparse
 import time
 
 
-def trial(sdk, port, servo_id, direction, delta, speed):
+def trial(sdk, port, servo_id, direction, delta, speed, expected_start):
     if servo_id not in (1, 2, 3, 4):
         raise ValueError("arm servo ID 1..4 required")
     if direction not in (-1, 1) or type(delta) is not int or not 1 <= delta <= 20:
         raise ValueError("single step must be 1..20 raw counts")
     if type(speed) is not int or not 1 <= speed <= 150:
         raise ValueError("speed must be 1..150, never zero")
+    if type(expected_start) is not int or not 0 <= expected_start <= 1023:
+        raise ValueError("an observed raw start position is required")
 
     packet = sdk.PacketHandler(1)
 
@@ -31,6 +33,8 @@ def trial(sdk, port, servo_id, direction, delta, speed):
     if any(item[1] != 0 for item in before) or max(positions) - min(positions) > 1:
         raise ValueError("feedback not stable enough for trial")
     current = positions[-1]
+    if abs(current - expected_start) > 4:
+        raise ValueError("start position differs from observed baseline; no command sent")
     goal = current + direction * delta
     if not 0 <= goal <= 1023:
         raise ValueError("goal outside device raw range")
@@ -41,13 +45,15 @@ def trial(sdk, port, servo_id, direction, delta, speed):
         if comm != sdk.COMM_SUCCESS or error != 0:
             raise IOError("servo write response failed at address {}".format(address))
 
-    def wait_at(target):
+    def wait_at(target, minimum_movement_from=None):
         feedback = []
         settled = 0
         for index in range(20):
             time.sleep(0.1)
             feedback.append(read())
-            if abs(feedback[-1][0] - target) <= 1 and feedback[-1][1] == 0:
+            moved = (minimum_movement_from is None or
+                     abs(feedback[-1][0] - minimum_movement_from) >= max(3, delta // 2))
+            if moved and abs(feedback[-1][0] - target) <= 4 and feedback[-1][1] == 0:
                 settled += 1
             else:
                 settled = 0
@@ -55,7 +61,7 @@ def trial(sdk, port, servo_id, direction, delta, speed):
                 break
         return feedback, settled >= 3
 
-    outbound, reached = wait_at(goal)
+    outbound, reached = wait_at(goal, current)
     record = dict(servo_id=servo_id, before=before, goal=goal,
                   outbound=outbound, reached=reached, restored=False)
     if not reached:
@@ -76,10 +82,13 @@ def main(argv=None):
     parser.add_argument("--direction", choices=("plus", "minus"), required=True)
     parser.add_argument("--delta", type=int, required=True)
     parser.add_argument("--speed", type=int, required=True)
+    parser.add_argument("--expected-start", type=int, required=True,
+                        help="raw position recorded before any movement")
     parser.add_argument("--execute-one-joint", action="store_true", required=True)
     args = parser.parse_args(argv)
     # Validate all arguments before opening the port.
-    if args.id not in (1, 2, 3, 4) or not 1 <= args.delta <= 20 or not 1 <= args.speed <= 150:
+    if (args.id not in (1, 2, 3, 4) or not 1 <= args.delta <= 20 or
+            not 1 <= args.speed <= 150 or not 0 <= args.expected_start <= 1023):
         parser.error("ID, delta, or speed outside trial bounds")
 
     from agv.vendor.SCSCtrl import scservo_sdk as sdk
@@ -89,7 +98,7 @@ def main(argv=None):
             raise IOError("UART open failed")
         result = trial(sdk, port, args.id,
                        1 if args.direction == "plus" else -1,
-                       args.delta, args.speed)
+                       args.delta, args.speed, args.expected_start)
         print(result)
         if not result["restored"]:
             raise RuntimeError("initial position not verified, use physical power switch")
