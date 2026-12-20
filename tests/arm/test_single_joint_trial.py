@@ -15,20 +15,20 @@ class SingleJointTrial(unittest.TestCase):
             raw & ~(1 << bit)) if raw & (1 << bit) else raw
         self.packet.read4ByteTxRx.side_effect = [
             (514, 0, 0), (514, 0, 0), (514, 0, 0),
-            (519, 0, 0), (519, 0, 0), (519, 0, 0),
+            (534, 0, 0), (534, 0, 0), (534, 0, 0),
             (514, 0, 0), (514, 0, 0), (514, 0, 0)]
         self.packet.write2ByteTxRx.return_value = (0, 0)
 
     @patch("hardware.arm_single_joint_trial.time.sleep")
     def test_bounded_single_joint(self, unused_sleep):
-        result = trial(self.sdk, Mock(), 1, 1, 5, 50)
+        result = trial(self.sdk, Mock(), 1, 1, 20, 150)
         self.assertTrue(result["reached"])
         self.assertTrue(result["restored"])
-        self.assertEqual(result["goal"], 519)
+        self.assertEqual(result["goal"], 534)
         self.assertEqual(self.packet.write2ByteTxRx.call_count, 3)
         self.assertEqual(
             [call.args[2:] for call in self.packet.write2ByteTxRx.call_args_list],
-            [(46, 50), (42, 519), (42, 514)])
+            [(46, 150), (42, 534), (42, 514)])
 
     @patch("hardware.arm_single_joint_trial.time.sleep")
     def test_no_write_on_unstable_feedback(self, unused_sleep):
@@ -39,7 +39,7 @@ class SingleJointTrial(unittest.TestCase):
         self.packet.write2ByteTxRx.assert_not_called()
 
     def test_bad_parameters_never_write(self):
-        for servo_id, delta, speed in ((5, 5, 50), (1, 6, 50),
+        for servo_id, delta, speed in ((5, 5, 50), (1, 21, 50),
                                        (1, 5, 0), (1, 0, 50)):
             with self.assertRaises(ValueError):
                 trial(self.sdk, Mock(), servo_id, 1, delta, speed)

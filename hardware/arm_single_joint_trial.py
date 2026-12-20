@@ -9,10 +9,10 @@ import time
 def trial(sdk, port, servo_id, direction, delta, speed):
     if servo_id not in (1, 2, 3, 4):
         raise ValueError("arm servo ID 1..4 required")
-    if direction not in (-1, 1) or type(delta) is not int or not 1 <= delta <= 5:
-        raise ValueError("single step must be 1..5 raw counts")
-    if type(speed) is not int or not 1 <= speed <= 50:
-        raise ValueError("speed must be 1..50, never zero")
+    if direction not in (-1, 1) or type(delta) is not int or not 1 <= delta <= 20:
+        raise ValueError("single step must be 1..20 raw counts")
+    if type(speed) is not int or not 1 <= speed <= 150:
+        raise ValueError("speed must be 1..150, never zero")
 
     packet = sdk.PacketHandler(1)
 
@@ -79,7 +79,7 @@ def main(argv=None):
     parser.add_argument("--execute-one-joint", action="store_true", required=True)
     args = parser.parse_args(argv)
     # Validate all arguments before opening the port.
-    if args.id not in (1, 2, 3, 4) or not 1 <= args.delta <= 5 or not 1 <= args.speed <= 50:
+    if args.id not in (1, 2, 3, 4) or not 1 <= args.delta <= 20 or not 1 <= args.speed <= 150:
         parser.error("ID, delta, or speed outside trial bounds")
 
     from agv.vendor.SCSCtrl import scservo_sdk as sdk
