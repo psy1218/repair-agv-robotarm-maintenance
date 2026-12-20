@@ -9,6 +9,8 @@ def validate_pose(positions, speeds, limits):
         if not isinstance(values, dict) or set(values) != set(JOINTS):
             raise ValueError("four measured joints required")
     for joint in JOINTS:
+        if not isinstance(limits[joint], (tuple, list)) or len(limits[joint]) != 3:
+            raise ValueError(joint)
         low, high, cap = limits[joint]
         pos, speed = positions[joint], speeds[joint]
         if (any(type(v) is not int for v in (low, high, cap, pos, speed))

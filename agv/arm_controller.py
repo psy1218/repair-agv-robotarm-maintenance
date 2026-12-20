@@ -5,6 +5,7 @@ from time import monotonic
 
 from common.constants import TASKS
 from common.interfaces import ArmController as ArmPort
+from common.protocol import positive
 from agv.drivers.arm.mock import MockDriver
 from agv.pose_manager import CLEAN, RESET, PoseManager
 
@@ -15,6 +16,8 @@ class ArmController(ArmPort):
         self._clock = clock
         self._ttl = config["status_ttl_sec"]
         self._timeout = config["work_timeout_sec"]
+        if not positive(self._ttl) or not positive(self._timeout):
+            raise ValueError("finite positive arm timers required")
         self._driver = MockDriver() if driver is None else driver
         self._poses = PoseManager(self._driver)
         self._lock = Lock()
@@ -33,7 +36,8 @@ class ArmController(ArmPort):
                 self._fail("REAL_DISABLED", "hardware motion unavailable")
                 return False
             try:
-                if self._driver.sample() != ("HOME", True):
+                position, stopped = self._driver.sample()
+                if position != "HOME" or stopped is not True:
                     raise ValueError("unverified initial pose")
             except Exception as exc:
                 self._fail("INITIALIZATION", str(exc))

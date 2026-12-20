@@ -119,7 +119,8 @@ class ArmTests(unittest.TestCase):
         sdk = Mock(COMM_SUCCESS=0)
         ids = dict(zip(JOINTS, range(1, 5)))
         hw = HardwareDriver(sdk, ids)
-        for response in [(0, -1, 0), (0, 0, 1)]:
+        for response in [(0, -1, 0), (0, 0, 1), (-1, 0, 0),
+                         (None, 0, 0), (2**32, 0, 0)]:
             sdk.packetHandler.read4ByteTxRx.return_value = response
             with self.assertRaises(IOError):
                 hw.read_joints()

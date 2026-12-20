@@ -2,6 +2,55 @@
 
 **HARDWARE_NOT_TESTED** · 기준 680b694 · 실측 및 실기 시험 0회
 
+## Jetson Nano 배포와 Pose 저장
+
+현재 배포 대상은 읽기 전용 실측 도구와 SIMULATION이다. REAL 자동 구동은 BLOCKED다. 아래 명령은 커밋 이후 PC 저장소 루트에서 실행하는 패키징 예시다. 원격 전송은 현장 담당자가 대상 호스트를 확인한 뒤 수행한다.
+
+```powershell
+git archive --format=tar --output=repair-arm.tar HEAD hardware/arm_capture.py agv/drivers/arm agv/vendor/SCSCtrl/LICENSE agv/vendor/SCSCtrl/__init__.py agv/vendor/SCSCtrl/scservo_sdk
+scp repair-arm.tar USER@JETSON:~/
+```
+
+최소 패키지는 TTLServo.py와 실행기를 제외한다. Mock 및 공통 테스트까지 실행하려면 위 git archive의 HEAD 뒤 경로 목록을 hardware/arm_capture.py agv common simulator tests/arm tests/integration 으로 교체한다. Jetson에서는 새 폴더에 풀고 일반 사용자로 확인한다.
+
+```bash
+mkdir ~/repair-arm-check && cd ~/repair-arm-check && tar -xf ~/repair-arm.tar
+uname -m
+python3 --version
+python3 -B -m hardware.arm_capture --help
+python3 -B -c 'import serial; print(serial.VERSION, serial.Serial); from agv.vendor.SCSCtrl import scservo_sdk as sdk; print(sdk.PacketHandler(1))'
+id
+ls -l /dev/ttyTHS1
+fuser /dev/ttyTHS1
+```
+
+Python 3.6 이상을 대상으로 작성했다. Jetson의 실제 버전과 UART 경로·권한·점유 여부를 확인한다. serial이 없으면 장치 패키지를 일괄 변경하지 않고 별도 가상환경에서 아래 명령을 사용한 후 import 검사를 반복한다.
+
+```bash
+python3 -m venv ~/repair-arm-env
+. ~/repair-arm-env/bin/activate
+python3 -m pip install pyserial==3.5
+```
+
+### 현장 단계
+
+1. 전원을 차단한 상태에서 현장 담당자와 장치 모델, 배선, 전원 차단 수단, 팔 낙하·충돌 위험과 작업 공간을 확인한다. 정지 수단이 없거나 장치 사양을 모르면 중단한다. 승인 없이 전원을 인가하지 않는다.
+2. 실제 모델이 공식 JETANK SCS 설정과 일치하는지 대조한다. 이 도구는 1,000,000 baud, protocol_end=1, 주소 56부터 4바이트, 속도 부호 비트 15를 사용한다. SDK의 사용자 정의 baud TODO와 프로토콜 자료형 FIXME는 원본에 유지했다. STS/SMS나 다른 레지스터 맵에는 사용하지 않는다.
+3. 다른 프로세스가 UART를 사용하지 않고 베이스가 움직이지 않는 상태에서 실제 ID를 확인한다. ID 1~4를 한 번씩만 입력한다. 카메라 5는 제외한다. 아래 환경변수에 실제 포트 및 관절별 ID를 지정한다. 이미 정지한 자세만 읽는다. 토크가 걸린 팔을 손으로 밀지 않는다.
+
+```bash
+mkdir -p ~/repair-arm-measurements
+python3 -B -m hardware.arm_capture --read-scs --port "${ARM_PORT:?}" \
+  --ids "${BASE_ID:?}" "${SHOULDER_ID:?}" "${ELBOW_ID:?}" "${GRIPPER_ID:?}" \
+  --label home-candidate-01 --output ~/repair-arm-measurements/home-01.json
+python3 -m json.tool ~/repair-arm-measurements/home-01.json
+```
+
+4. UART에는 조회 요청만 보낸다. 100ms 간격을 두고 4축을 순차 조회해 3회 위치가 동일하고 속도가 모두 0일 때만 새 JSON을 저장한다. 통신 실패·장치 오류·변화 감지 시 재시도 전에 원인을 확인한다. 기존 파일을 덮어쓰지 않는다. 순차 표본만으로 실제 정지나 이동 안전을 인증할 수 없다.
+5. JSON의 positions는 원시 위치 후보이며 ids, captured_at, label과 사진·측정자·도구 장착 상태를 함께 보관한다. 후보마다 파일명을 바꾼다. 저장 결과는 calibrated=false이며 자동 로드하지 않는다. 팔의 기구 한계와 경로 검증 후에만 04가 검토한 로컬 설정의 arm.home_pose에 네 관절 위치를 반영한다. 후보 파일은 저장소 밖에 둔다.
+6. **이후 구동 단계는 현재 차단됨.** 별도 승인된 제어기와 물리 차단 수단, 통신 장애 시 정지 및 정지 피드백 검증이 준비되면 현장 책임자와 단일 축 저속 시험부터 진행한다. 각 축의 원시 최소·최대·속도 상한과 방향, 그리퍼 폭을 기록한다. 65535는 데이터 표현 상한이며 실제 허용값으로 사용하지 않는다. 오류 시 다음 명령과 자동 HOME을 금지한다.
+7. 이동 안전 자세와 공중 경로를 먼저 확인한다. 이후 E202 사전 장착 도구와 E201 모형 버튼의 접근·접촉·이탈을 각각 검증한다. 손상·간섭·통신 오류·도킹 이탈 시 중단하고 실패도 기록한다. 실측 양식은 아래 표를 사용한다.
+
 ## 실행 범위
 
 루트에서 Python 3.12 표준 라이브러리로 검증한다.
