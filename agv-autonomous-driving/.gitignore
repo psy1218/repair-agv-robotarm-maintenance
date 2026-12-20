@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.env
+.env.*
+
+# Datasets and generated outputs
+datasets/
+outputs/
+logs/
+captures/
+captured/
+floor_results/
+
+# Model weights and engines
+*.pth
+*.pt
+*.ckpt
+*.onnx
+*.onnx.data
+*.engine
+*.plan
+*.safetensors
+
+# Camera calibration (machine-specific)
+configs/camera_calibration.json
+jetank/configs/camera_calibration.json
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Secrets
+*.pem
+*.key
+id_rsa
+id_ed25519

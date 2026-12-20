@@ -1,0 +1,17 @@
+{
+    "robot_width_m": 0.20,
+    "robot_length_m": 0.25,
+    "safety_margin_m": 0.03,
+
+    "start_x_m": 0.0,
+    "start_y_m": 0.0,
+
+    "goal_x_m": 0.75,
+    "goal_y_m": 0.0,
+
+    "planning_hz": 5.0,
+    "max_bev_age_sec": 2.0,
+    "verified_clear_front_m": 0.0,
+    "verified_clear_half_width_m": 0.0,
+    "adaptive_goal": false
+}
