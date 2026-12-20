@@ -1,4 +1,5 @@
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -6,18 +7,37 @@ import tempfile
 import unittest
 
 from common.mqtt import decode, TOPICS
+from build_check import fixture, ROOT
 
 
 class Firmware(unittest.TestCase):
-    def test_mock(self):
+    def run_cpp(self, source):
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "mock.exe"
+            if source == "device.cpp":
+                for header in ("Logic.h", "Repair.h"):
+                    shutil.copyfile(ROOT / "Repair" / header, Path(tmp) / header)
+                for name in ("Arduino.h", "WiFi.h", "Preferences.h", "mqtt_client.h", "esp_sntp.h"):
+                    (Path(tmp) / name).touch()
+                (Path(tmp) / "config.local.h").write_text(fixture(), encoding="utf8")
             compiler = [os.getenv("CXX", "g++")]
             if compiler == ["zig"]:
-                compiler = [sys.executable, "-m", "ziglang", "c++", "-nostdlib++"]
-            subprocess.run(compiler + ["-std=c++17", str(Path(__file__).with_name("mock.cpp")),
+                compiler = [sys.executable, "-m", "ziglang", "c++"]
+            subprocess.run(compiler + ["-std=c++17", "-I", tmp, str(Path(__file__).with_name(source)),
                                        "-o", str(exe)], check=True)
-            lines = subprocess.check_output([str(exe)]).splitlines()
+            return subprocess.check_output([str(exe)]).splitlines()
+
+    def test_device(self):
+        frames = []
+        for line in self.run_cpp("device.cpp"):
+            topic, body = line.split(b" ", 1)
+            frames.append(decode(topic.decode(), body, "REAL"))
+        self.assertEqual([f["status"] for f in frames], ["NORMAL", "NORMAL", "FAULT", "FAULT"])
+        self.assertEqual(frames[2]["event_id"], frames[3]["event_id"])
+        self.assertIn("priority", frames[3])
+
+    def test_mock(self):
+        lines = self.run_cpp("mock.cpp")
         self.assertEqual(len(lines), 10)
         for i, target in enumerate(("EQ-01", "EQ-02")):
             status = "repair/equipment/{}/status".format(target)

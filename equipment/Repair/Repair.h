@@ -13,6 +13,19 @@
 #endif
 
 namespace repair {
+inline bool inputPin(int pin) {
+  return pin >= 0 && pin < SOC_GPIO_PIN_COUNT && digitalPinIsValid(pin);
+}
+inline bool setupDiagnostic() {
+  if (cfg::diagnostic == -1) return !cfg::publishReal;
+  if (!inputPin(cfg::diagnostic) || (cfg::healthyLevel != HIGH && cfg::healthyLevel != LOW))
+    return false;
+  pinMode(cfg::diagnostic, INPUT);
+  return true;
+}
+inline bool healthy() {
+  return cfg::diagnostic >= 0 && digitalRead(cfg::diagnostic) == cfg::healthyLevel;
+}
 static std::atomic<bool> connected(false), refresh(false), synced(false);
 static void onEvent(void *, esp_event_base_t, int32_t kind, void *) {
   if (kind == MQTT_EVENT_CONNECTED) {
@@ -43,7 +56,7 @@ struct Device {
     String saved = store.getString("state", "");
     if (saved == "" && id[4] == '1') {
       Serial.println("E201 needs local commissioning");
-      if (!cfg::commissionNormal || !cfg::healthy() ||
+      if (!cfg::commissionNormal || !healthy() ||
           digitalRead(cfg::trip) == cfg::tripLevel ||
           digitalRead(cfg::reset) == cfg::resetLevel ||
           digitalRead(cfg::safe) != cfg::safeLevel ||
@@ -60,8 +73,8 @@ struct Device {
     lastWifi = millis();
     for (int i = 0; i < 4; ++i) snprintf(boot + i*8, 9, "%08x", (unsigned)esp_random());
     snprintf(topic, sizeof topic, "repair/equipment/%s/status", id);
-    configTime(0, 0, cfg::ntp);
     sntp_set_time_sync_notification_cb(onSync);
+    configTime(0, 0, cfg::ntp);
     esp_mqtt_client_config_t options = {};
     options.broker.address.uri = cfg::brokerUri;
     options.credentials.client_id = id;
@@ -91,7 +104,8 @@ struct Device {
       Serial.println("NVS failure");
       return;
     }
-    dirty |= previous != r.state || previousValid != r.valid || refresh.exchange(false);
+    if (refresh.exchange(false) || previous != r.state || previousValid != r.valid)
+      dirty = true;
     previous = r.state;
     previousValid = r.valid;
     if (!connected || !synced || r.state == Unknown) return;

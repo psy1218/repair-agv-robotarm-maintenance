@@ -6,14 +6,15 @@ bool enabled = false;
 
 void setup() {
   Serial.begin(115200);
-  if (!wiringChecked || !sampleMs || !debounceMs) return;
+  if (!wiringChecked || !sampleMs || (publishReal && !debounceMs)) return;
   int pins[] = {trip, reset, safe, led};
   for (int i = 0; i < 4; ++i) {
-    if (pins[i] < 0) return;
+    if (!repair::inputPin(pins[i]) || pins[i] == diagnostic) return;
     for (int j = 0; j < i; ++j) if (pins[i] == pins[j]) return;
   }
   for (int level : {tripLevel, resetLevel, safeLevel, ledLevel})
     if (level != HIGH && level != LOW) return;
+  if (!digitalPinCanOutput(led) || !repair::setupDiagnostic()) return;
   pinMode(trip, INPUT);
   pinMode(reset, INPUT);
   pinMode(safe, INPUT);
@@ -29,9 +30,10 @@ void loop() {
   bool stop = digitalRead(trip) == tripLevel;
   bool pressed = digitalRead(reset) == resetLevel;
   bool allowed = digitalRead(safe) == safeLevel;
-  buttons.sample(now, stop, pressed, allowed, healthy(), debounceMs);
+  bool ok = repair::healthy();
+  buttons.sample(now, stop, pressed, allowed, ok, debounceMs);
   char data[96];
-  snprintf(data, sizeof data, "{\"trip\":%d,\"reset\":%d,\"safe\":%d}", stop, pressed, allowed);
+  snprintf(data, sizeof data, "{\"trip\":%d,\"reset\":%d,\"safe\":%d,\"healthy\":%d}", stop, pressed, allowed, ok);
   device.report(now, buttons, data);
   bool warning = !buttons.valid || buttons.state != repair::Normal || (publishReal && !device.active);
   digitalWrite(led, warning ? ledLevel : !ledLevel);

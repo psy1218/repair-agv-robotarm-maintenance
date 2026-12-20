@@ -8,6 +8,6 @@ constexpr int tripLevel = -1, resetLevel = -1, safeLevel = -1, ledLevel = -1;
 constexpr unsigned debounceMs = 0, sampleMs = 0;
 constexpr bool wiringChecked = false, publishReal = false, commissionNormal = false;
 constexpr repair::Calibration calibration = {};
-// Replace after verifying the local diagnostic circuit.
-inline bool healthy() { return false; }
+// External diagnostic input. Leave unset for raw logging only.
+constexpr int diagnostic = -1, healthyLevel = -1;
 }

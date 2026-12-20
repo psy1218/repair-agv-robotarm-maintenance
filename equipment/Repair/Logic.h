@@ -75,7 +75,7 @@ struct Window : Reading {
     if (next != pending || next == Unknown) streak = 0;
     pending = next;
     if (next != Unknown && streak < c.count && ++streak == c.count) state = next;
-    valid = state != Unknown && (state == Fault || next == Normal);
+    valid = state == Fault || (next == Normal && streak == c.count);
   }
 };
 
