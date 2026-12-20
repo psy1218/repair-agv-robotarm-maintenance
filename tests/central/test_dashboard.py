@@ -1,0 +1,54 @@
+import importlib.util
+import json
+import os
+import threading
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+from central.scheduler import Central, stamp
+from common.mqtt import PREFIX, TOPICS
+
+
+@unittest.skipUnless(importlib.util.find_spec("PySide6") and importlib.util.find_spec("paho"),
+                     "requires PySide6 and paho-mqtt")
+class DashboardTest(unittest.TestCase):
+    def test_callbacks_and_controls(self):
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+        from central.dashboard import Dashboard, QtWidgets, Signals
+        from central.mqtt_client import Broker
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        signals = Signals()
+        broker = Broker(signals)
+        cfg = json.loads(Path("central/config.example.json").read_text())
+        c = Central(cfg, Mock(return_value=True), ":memory:")
+        self.addCleanup(c.db.close)
+        window = Dashboard(c, signals)
+        window.show()
+        self.addCleanup(window.close)
+        client = Mock()
+        client.subscribe.return_value = (0, 1)
+
+        def callbacks():
+            broker.connect(client, None, None, SimpleNamespace(is_failure=False), None)
+            frame = dict(agv_id="AGV-01", boot_id="b", execution_mode="SIMULATION",
+                         timestamp=stamp(c.utc()), status="online")
+            msg = SimpleNamespace(topic=PREFIX + "availability", retain=False,
+                                  payload=json.dumps(frame).encode())
+            broker.client.on_message(None, None, msg)
+
+        worker = threading.Thread(target=callbacks)
+        worker.start()
+        worker.join()
+        self.assertFalse(c.connected)
+        app.processEvents()
+        self.assertEqual(c.boot, "b")
+        self.assertEqual(len(client.subscribe.call_args.args[0]), len(TOPICS) - 1)
+        window.refresh()
+        self.assertIn("AGV b", window.summary.text())
+        buttons = {b.text(): b for b in window.findChildren(QtWidgets.QPushButton)}
+        buttons["STOP"].click()
+        self.assertEqual(json.loads(c.publish.call_args.args[1])["cmd_string"], "STOP")
+        broker.client.on_disconnect()
+        self.assertFalse(c.connected)

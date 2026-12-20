@@ -1,0 +1,10 @@
+{
+  "host": "127.0.0.1",
+  "port": 1883,
+  "execution_mode": "SIMULATION",
+  "priority": {"E201": 1},
+  "fresh_sec": 10,
+  "ack_sec": 5,
+  "task_sec": 120,
+  "verify_sec": 10
+}
