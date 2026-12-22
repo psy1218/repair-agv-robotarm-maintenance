@@ -1,4 +1,4 @@
-"""EQ-02 camera bench. Local only, no MQTT or actuator control."""
+"""EQ-02 camera bench. No MQTT or actuator control. --stream adds the central display and its settings page."""
 import argparse
 import csv
 import json
@@ -294,7 +294,7 @@ def stream(inbox, stop):
         put(error)
 
 
-def live(folder, cfg):
+def live(folder, cfg, remote=None):
     folder.mkdir(parents=True, exist_ok=True)
     settings = folder/"config.json"
     baseline = folder/"reference.png"
@@ -309,10 +309,56 @@ def live(folder, cfg):
     start = time.monotonic()
     cv.namedWindow(TITLE, cv.WINDOW_NORMAL | cv.WINDOW_KEEPRATIO)
     cv.resizeWindow(TITLE, 800, 485)
+    metadata = result = view = None
+
+    def perform(action, value=None):
+        """One change from a key or the central display. Runs only in this loop."""
+        nonlocal ref, blocked
+        if action == "save":
+            if metadata is None:
+                return "NO FRAME"
+            dest = folder/datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
+            export(dest, frame, mask, view, cfg, result)
+            print("Saved", dest, flush=True)
+            return "OK"
+        if action == "reference":
+            if metadata is None or blocked:
+                return "TOOL" if blocked else "NO FRAME"
+            gray = cv.cvtColor(frame, cv.COLOR_BGR2GRAY)
+            if (time.clock_gettime(time.CLOCK_BOOTTIME)-metadata["SensorTimestamp"]/1e9
+                    > cfg["ttl"] or measure(gray, frame, cfg)[0] is None):
+                print("Reference rejected: check lighting and framing")
+                return "BAD REFERENCE"
+            write_png(folder/"pending.png", frame)
+            if baseline.exists():
+                (folder/"reference-previous.png").write_bytes(baseline.read_bytes())
+            (folder/"pending.png").replace(baseline)
+            ref = gray
+            print("Reference saved", baseline, flush=True)
+        elif action == "hold" and type(value) is bool:
+            blocked = value
+        elif action == "drop" and type(value) is int and 5 <= value <= 200:
+            cfg["drop"] = value
+        elif action == "method" and value in ("aligned", "direct"):
+            cfg["method"] = value
+        elif (action == "roi" and isinstance(value, list) and len(value) == 4
+              and all(type(v) is int for v in value)):
+            try:
+                region(dict(cfg, roi=value))
+            except ValueError:
+                return "BAD VALUE"
+            cfg["roi"] = value
+        else:
+            return "BAD VALUE"
+        gate.reset()
+        (folder/"pending.json").write_text(json.dumps(cfg, indent=2), encoding="utf8")
+        (folder/"pending.json").replace(settings)
+        return "OK"
+
     worker.start()
     try:
         while True:
-            pct = None
+            pct = live_pct = None
             mask = np.zeros(frame[region(cfg)].shape[:2], np.uint8)
             valid = False
             metadata = None
@@ -326,7 +372,7 @@ def live(folder, cfg):
                 if isinstance(item, Exception):
                     gate.reset()
                     print("INVALID camera, last confirmed:", gate.last, item, flush=True)
-                    return
+                    raise SystemExit(1)  # The autostart service tries again.
                 if item is None:
                     reason = "NO FRAME"
                 else:
@@ -346,6 +392,8 @@ def live(folder, cfg):
                             pct, reason, metadata["SensorTimestamp"]/1e9,
                             time.clock_gettime(time.CLOCK_BOOTTIME),
                             zlib.crc32(np.ascontiguousarray(frame[region(cfg)])), cfg, frame, mask)
+                        # Unconfirmed values go only to the live graph, never to a verdict.
+                        live_pct = None if reason in ("STALE", "REPLAY", "FROZEN") else pct
                         if reason in ("STALE", "REPLAY", "FROZEN", "MOTION", "MARK MOVING", "SETTLING"):
                             mask.fill(0)
                             pct = None
@@ -361,48 +409,39 @@ def live(folder, cfg):
                 result["contamination"] = pct
             elif pct is not None:
                 result["sample_pct"] = pct
+            if remote and metadata is not None:
+                saved = baseline.stat().st_mtime if ref is not None and baseline.exists() else None
+                setup = {key: cfg[key] for key in ("roi", "drop", "method", "fault", "recover")}
+                setup.update(hold=blocked, reference=saved and datetime.fromtimestamp(saved).strftime("%m-%d %H:%M"))
+                remote.put(frame, mask, cfg, dict(result, live_pct=live_pct),
+                           metadata["SensorTimestamp"]/1e9, setup)
             view = board(frame, mask, cfg, result)
+            if remote:
+                remote.serve(perform)
             cv.imshow(TITLE, view)
             key = cv.waitKey(30 if paused else 1) & 255
             if key in (27, ord("q"), ord("Q")):
                 break
             ch = chr(key).lower()
-            if ch == "s" and metadata is not None:
-                dest = folder/datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
-                export(dest, frame, mask, view, cfg, result)
-                print("Saved", dest, flush=True)
-                continue
             if ch == "p":
                 paused = not paused
+                gate.reset()
+            elif ch == "s":
+                perform("save")
             elif ch == "h":
-                blocked = not blocked
-            elif ch == "b" and metadata is not None and not blocked:
-                gray = cv.cvtColor(frame, cv.COLOR_BGR2GRAY)
-                if (time.clock_gettime(time.CLOCK_BOOTTIME)-metadata["SensorTimestamp"]/1e9
-                        > cfg["ttl"] or measure(gray, frame, cfg)[0] is None):
-                    print("Reference rejected: check lighting and framing")
-                    continue
-                write_png(folder/"pending.png", frame)
-                (folder/"pending.png").replace(baseline)
-                ref = gray
-                print("Reference saved", baseline, flush=True)
+                perform("hold", not blocked)
+            elif ch == "b":
+                perform("reference")
             elif ch == "r" and metadata is not None:
                 cv.namedWindow("ROI", cv.WINDOW_NORMAL)
                 cv.resizeWindow("ROI", 800, 450)
                 rect = list(map(int, cv.selectROI("ROI", frame, showCrosshair=True)))
                 cv.destroyWindow("ROI")
-                if min(rect[2:]) < 32:
-                    continue
-                cfg["roi"] = rect
+                perform("roi", rect)
             elif ch == "m":
-                cfg["method"] = "direct" if cfg["method"] == "aligned" else "aligned"
+                perform("method", "direct" if cfg["method"] == "aligned" else "aligned")
             elif ch in "+=-":
-                cfg["drop"] = max(5, min(200, cfg["drop"] + (-5 if ch == "-" else 5)))
-            else:
-                continue
-            gate.reset()
-            (folder/"pending.json").write_text(json.dumps(cfg, indent=2), encoding="utf8")
-            (folder/"pending.json").replace(settings)
+                perform("drop", max(5, min(200, cfg["drop"] + (-5 if ch == "-" else 5))))
     finally:
         stop.set()
         worker.join(timeout=2)
@@ -413,6 +452,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--compare", nargs="+", type=Path, help="ordered PNGs, first is clean")
     ap.add_argument("--out", type=Path, default=Path.home()/"eq02-bench")
+    ap.add_argument("--stream", type=int, metavar="PORT", help="show live frames on the central display")
+    ap.add_argument("--allow", nargs="+", default=["172.20.10.3"], help="viewer IPs for --stream")
     args = ap.parse_args()
     cfg = DEFAULT.copy()
     if args.compare:
@@ -432,7 +473,19 @@ def main():
         ap.error("invalid configuration")
     if not (os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY")):
         ap.error("Run live mode in the Pi desktop terminal")
-    live(args.out, cfg)
+    remote = None
+    if args.stream:
+        if __package__:
+            from . import eq02_stream
+        else:
+            import eq02_stream
+        remote = eq02_stream.Stream(args.stream, args.allow, reference=args.out/"reference.png")
+        print("Streaming on port", args.stream, "to", *args.allow, flush=True)
+    try:
+        live(args.out, cfg, remote)
+    finally:
+        if remote:
+            remote.close()
 
 
 if __name__ == "__main__":
