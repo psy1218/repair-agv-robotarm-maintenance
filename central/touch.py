@@ -25,7 +25,7 @@ PHRASES = (
     ("fault stale, changed or invalid", "고장 신호가 만료되거나 바뀜"), ("VERIFY publish failed", "검증 결과 전송 실패"),
     ("Live IDLE after VERIFY", "AGV 대기 복귀"), ("AGV task mismatch", "AGV 작업 번호 불일치"),
     ("Manual move blocked", "수동 이동 차단"), ("Wait for live IDLE", "AGV 대기 상태 확인 필요"),
-    ("MQTT disconnected", "통신 끊김"), ("MQTT connected", "통신 연결"), ("connection changed", "통신 상태 변경"),
+    ("no IDLE after VERIFY", "AGV 대기 복귀 미확인"), ("MQTT disconnected", "통신 끊김"), ("MQTT connected", "통신 연결"), ("connection changed", "통신 상태 변경"),
     ("equipment reboot", "설비 재시작"), ("central restart", "관제 재시작"), ("manual conflict", "수동 조작과 충돌"),
     ("fault changed", "고장 정보 변경"), ("Mock task failed", "모의 작업 실패"), ("ACK timeout", "AGV 응답 없음"),
     ("task timeout", "작업 시간 초과"), ("publish failed", "전송 실패"), ("AGV offline", "AGV 연결 끊김"),
@@ -47,6 +47,8 @@ QTabBar::tab {font-size:14px;}
 QTabBar::tab:selected,QPushButton:pressed,QPushButton:checked {background:#145ed4;border-color:#519aff;}
 QPushButton#stop {background:#c32942;border:1px solid #ff7281;font-size:19px;min-width:94px;}
 QPushButton#stop:pressed {background:#90132b;}
+QPushButton#resume {background:#8a6410;border:1px solid #ffce66;font-size:16px;min-width:88px;}
+QPushButton#resume:disabled {background:#2a3342;border-color:#46536a;color:#9aacc4;}
 QPushButton#trial {background:#4a3a12;border-color:#ffce66;}
 QScrollBar:vertical {width:22px;}
 """
@@ -215,7 +217,7 @@ class AgvPanel(Canvas):
         rows = m.history()
         last = rows[0] if rows else {}
         if m.control == "HOLD":
-            note, color = "일시 정지 · 수동 제어에서 AUTO 선택", GOLD
+            note, color = "일시 정지 · 위의 다시 시작을 누르세요", GOLD
         elif m.wait_idle_until is not None:
             note, color = "복구 확인 · AGV 대기 복귀 중", BLUE
         elif task:
@@ -486,8 +488,18 @@ class Touch:
         layout.setSpacing(5)
         top = W.QHBoxLayout()
         layout.addLayout(top)
-        self.header = label()
-        top.addWidget(self.header, 1)
+        lines = W.QVBoxLayout()
+        lines.setSpacing(2)
+        top.addLayout(lines, 1)
+        self.header, self.alert = label(), label()
+        self.alert.setFixedHeight(21)
+        lines.addWidget(self.header, 1)
+        lines.addWidget(self.alert)
+        self.resume = W.QPushButton("다시 시작")
+        self.resume.setObjectName("resume")
+        self.resume.clicked.connect(lambda checked=False: self.choose("AUTO"))
+        self.resume.hide()
+        top.addWidget(self.resume)
         stop = W.QPushButton("STOP")
         stop.setObjectName("stop")
         stop.pressed.connect(self.m.stop)
@@ -549,6 +561,7 @@ class Touch:
         records.addWidget(self.paint(Kpis(self.m, 48)))
         self.history = W.QTextBrowser()
         self.history.setOpenLinks(False)
+        self.history.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         W.QScroller.grabGesture(self.history.viewport(), W.QScroller.TouchGesture)
         records.addWidget(self.history, 1)
         self.version = None
@@ -584,6 +597,23 @@ class Touch:
         for name, button in self.modes.items():
             button.setChecked(self.m.control == name)
 
+    def warning(self):
+        """Seen from every tab. Returns text and color, or None when nothing needs attention."""
+        m = self.m
+        if not m.connected:
+            return "통신 끊김 · 브로커 연결을 기다리는 중", RED
+        if m.control == "HOLD":
+            wait = "" if m.ready() else "  ·  AGV 대기 신호 확인 중"
+            return "일시 정지  ·  원인: " + korean(m.hold_reason or "확인 필요") + wait, GOLD
+        waiting = {t["equipment_id"] for t in m.queue}
+        faults = []
+        for target in TASKS:
+            s = look(m, target)
+            if s["live"] and s["fault"]:
+                active = m.active and m.active["equipment_id"] == target
+                faults.append(f'{target} {s["code"]} ' + ("처리 중" if active else "대기" if target in waiting else "미처리"))
+        return ("고장  ·  " + "  /  ".join(faults), RED) if faults else None
+
     def trial(self, target, callback):
         """Mock window only. A real fault must come from the equipment itself."""
         button = W.QPushButton("모의 고장 발생")
@@ -595,11 +625,17 @@ class Touch:
         m = self.m
         mode = {"AUTO": "자동", "MANUAL": "수동", "HOLD": "일시 정지"}[m.control]
         self.header.setText(" &nbsp;&nbsp; ".join([
-            ink("RE:PAIR", "#ffffff", 22), ink("SIMULATION", GOLD, 13),
+            ink("RE:PAIR", "#ffffff", 19), ink("SIMULATION", GOLD, 13),
             ink("● " + transport + (" 연결" if m.connected else " 끊김"), GREEN if m.connected else RED),
             ink(mode, GOLD if m.control == "HOLD" else BLUE),
             datetime.now().strftime("%H:%M:%S")]))
         self.mark_mode()
+        warning = self.warning()
+        self.alert.setText(escape(warning[0]) if warning else "")
+        self.alert.setStyleSheet(f"background:{warning[1]};color:{BG};border-radius:5px;padding:0 8px;"
+                                 "font-size:14px;font-weight:bold" if warning else "")
+        self.resume.setVisible(m.control == "HOLD" and m.connected)
+        self.resume.setEnabled(bool(m.ready() and not m.active))
         for target in TASKS:
             frame, value = m.equipment.get(target), percent(m, target)
             if frame and frame["sensor_valid"] and value is not None:

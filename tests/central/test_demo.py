@@ -150,6 +150,34 @@ class DemoTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 MockDevices(window, dict(cfg, **change), Mock())
 
+    def test_alert_and_resume(self):
+        touch = self.window.touch
+        self.window.show()
+        self.assertEqual(touch.alert.text(), "")
+        self.assertFalse(touch.resume.isVisible())
+        self.click("동시 고장")
+        self.assertIn("EQ-01 E201 처리 중", touch.alert.text())
+        self.assertIn("EQ-02 E202 대기", touch.alert.text())
+        self.click("STOP")
+        self.assertIn("운영자 정지", touch.alert.text())
+        self.assertTrue(touch.resume.isVisible())
+        self.assertFalse(touch.resume.isEnabled())
+        self.step(2)
+        self.assertTrue(touch.resume.isEnabled())
+        touch.resume.click()
+        self.window.refresh()
+        self.assertEqual(self.m.control, "AUTO")
+        self.assertFalse(touch.resume.isVisible())
+        for key, steps, reason in (("ACK 누락", 6, "AGV 응답 없음"), ("작업 실패", 7, "모의 작업 실패"),
+                                   ("복구 실패", 17, "센서가 복구되지 않음"), ("AGV 단절", 0, "")):
+            self.click(key)
+            self.step(steps)
+            if reason:
+                self.assertIn(reason, touch.alert.text())
+        self.click("연결 끊기")
+        self.assertIn("통신 끊김", touch.alert.text())
+        self.assertFalse(touch.resume.isVisible())
+
     def test_pad_geometry(self):
         pad = self.window.touch.pad
         pad.resize(300, 300)

@@ -45,6 +45,13 @@ class Central:
         self.idle_after = None
         self.connected = self.idle = False
         self.control = "AUTO"
+        self.hold_reason = None
+
+    def hold(self, reason):
+        """Keep the first cause: later events are usually its consequences."""
+        if self.control != "HOLD":
+            self.hold_reason = reason
+        self.control = "HOLD"
 
     def record(self, message):
         # Display only. Wire messages and the database stay in UTC.
@@ -77,7 +84,7 @@ class Central:
 
     def link(self, connected):
         if not connected and self.connected:
-            self.control = "HOLD"
+            self.hold("MQTT disconnected")
             for task in self.queue:
                 self.save(task, "ABORTED", "MQTT disconnected")
             self.queue.clear()
@@ -89,7 +96,7 @@ class Central:
         self.boot = self.agv = None
         self.idle = False
         if self.control == "MANUAL" or self.active or self.wait_idle_until is not None:
-            self.control = "HOLD"
+            self.hold(reason)
         self.wait_idle_until = None
         if self.active:
             self.finish("ABORTED", reason)
@@ -236,7 +243,7 @@ class Central:
                 self.record("Live IDLE after VERIFY")
             elif frame["state"] in ("FAILED", "ABORTED"):
                 self.wait_idle_until = None
-                self.control = "HOLD"
+                self.hold("AGV " + frame["state"])
             return
         if frame["timestamp"] < self.started:
             return
@@ -256,7 +263,7 @@ class Central:
         elif frame["task_id"] == task["task_id"]:
             state = frame["state"]
             if state in ("FAILED", "ABORTED"):
-                self.control = "HOLD"
+                self.hold("AGV " + state)
                 self.finish(state, "AGV")
             elif self.acked and self.pending_result:
                 pending, self.pending_result = self.pending_result, None
@@ -275,7 +282,7 @@ class Central:
             if not self.pending_result or frame["result"] != "SUCCESS":
                 self.pending_result = frame
         elif frame["result"] != "SUCCESS":
-            self.control = "HOLD"
+            self.hold(frame["message"])
             self.finish(frame["result"], frame["message"])
         elif not self.success:
             self.success = frame["timestamp"]
@@ -286,15 +293,16 @@ class Central:
     def check_timeout(self):
         if self.wait_idle_until is not None and self.clock() >= self.wait_idle_until:
             self.wait_idle_until = None
-            self.control = "HOLD"
+            self.hold("no IDLE after VERIFY")
             self.record("VERIFY 이후 IDLE 미확인 · HOLD")
         if self.active and self.clock() >= self.deadline:
             if self.success:
                 self.verify(False)
             else:
                 self.send("STOP")
-                self.control = "HOLD"
-                self.finish("FAILED", "task timeout" if self.acked else "ACK timeout")
+                reason = "task timeout" if self.acked else "ACK timeout"
+                self.hold(reason)
+                self.finish("FAILED", reason)
         elif self.active and not self.fresh(self.agv):
             self.stop("AGV status timeout")
         elif self.active and self.sensor_source(self.active["equipment_id"]) != "LIVE":
@@ -305,7 +313,7 @@ class Central:
         if sent and recovered:
             self.wait_idle_until = self.clock() + self.cfg["ack_sec"]
         else:
-            self.control = "HOLD"
+            self.hold("sensor recovery timeout" if sent else "VERIFY publish failed")
         self.finish("COMPLETED" if sent and recovered else "FAILED",
                     ("sensor recovery confirmed" if recovered else "sensor recovery timeout")
                     if sent else "VERIFY publish failed")
@@ -322,7 +330,7 @@ class Central:
         self.wait_idle_until = None
         self.idle_after = stamp(self.utc())
         if self.control != "MANUAL":
-            self.control = "HOLD"
+            self.hold(reason)
         self.idle = False
         if self.active:
             self.finish("ABORTED", reason)
