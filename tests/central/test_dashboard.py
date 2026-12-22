@@ -65,7 +65,8 @@ class DashboardTest(unittest.TestCase):
         self.assertIn("EQ-01    STALE", window.summary.text())
         c.utc = original_utc
         buttons = {b.text(): b for b in window.findChildren(QtWidgets.QPushButton)}
-        buttons["LEFT"].click()
+        window.touch.pad.press("LEFT")
+        window.touch.pad.release()
         c.publish.assert_not_called()
         buttons["STOP"].click()
         self.assertEqual(json.loads(c.publish.call_args.args[1])["cmd_string"], "STOP")

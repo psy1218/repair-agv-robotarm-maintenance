@@ -78,7 +78,9 @@ class DemoTest(unittest.TestCase):
     def test_controls(self):
         self.click("MANUAL")
         for direction in ("FORWARD", "BACKWARD", "LEFT", "RIGHT"):
-            self.click(direction)
+            self.window.touch.pad.press(direction)
+            self.window.touch.pad.release()
+            self.window.refresh()
             self.assertIn(direction + " submitted", self.m.log[-2])
             self.assertIn("STOP submitted", self.m.log[-1])
             self.step()
@@ -108,6 +110,30 @@ class DemoTest(unittest.TestCase):
         self.click("AGV 단절")
         self.assertEqual(self.m.history()[0]["state"], "ABORTED")
         self.assertFalse(self.m.ready())
+
+    def test_card_opens_detail(self):
+        from central.dashboard import QtCore
+        touch = self.window.touch
+        self.window.resize(800, 480)
+        self.window.show()
+        self.click("E201")
+        for target in ("EQ-01", "EQ-02"):
+            touch.tabs.setCurrentIndex(0)
+            touch.cards[target].clicked.emit()
+            self.assertIs(touch.tabs.currentWidget(), touch.details[target])
+            self.app.processEvents()
+        self.step(8)
+        stats = self.m.stats()
+        self.assertEqual((stats["done"], stats["rate"]), (1, 100))
+        self.assertGreater(len(touch.samples["EQ-02"]), 1)
+
+    def test_pad_geometry(self):
+        pad = self.window.touch.pad
+        pad.resize(300, 300)
+        spots = {(150, 40): "FORWARD", (150, 260): "BACKWARD", (40, 150): "LEFT", (260, 150): "RIGHT",
+                 (150, 150): "STOP", (2, 2): None}
+        for spot, name in spots.items():
+            self.assertEqual(pad.hit(*spot), name)
 
     def test_read_only(self):
         from central.web.viewer import Viewer

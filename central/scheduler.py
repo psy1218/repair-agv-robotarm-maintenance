@@ -65,6 +65,16 @@ class Central:
             self.history_version = self.db.total_changes
         return self.recent
 
+    def stats(self):
+        """Finished tasks of the local day. Recovery runs from detection to the confirmed end."""
+        done, closed, seconds = self.db.execute(
+            "SELECT SUM(state='COMPLETED'), COUNT(*), AVG(CASE WHEN state='COMPLETED' THEN "
+            "strftime('%s',ended)-strftime('%s',detected) END) FROM events "
+            "WHERE state IN ('COMPLETED','FAILED','ABORTED') AND date(ended,'localtime')=?",
+            (datetime.fromtimestamp(self.utc()).strftime("%Y-%m-%d"),)).fetchone()
+        return dict(done=done or 0, rate=round(100*done/closed) if closed else None,
+                    seconds=None if seconds is None else round(seconds))
+
     def link(self, connected):
         if not connected and self.connected:
             self.control = "HOLD"
