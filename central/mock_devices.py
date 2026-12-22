@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 from central.dashboard import QtWidgets as W
+from central.recorder import Recorder
 from common.constants import TASKS
 
 SCENARIOS = (("전체 정상으로", "normal"), ("동시 고장", "both"), ("AGV 응답 없음", "noack"),
@@ -25,8 +26,6 @@ class MockDevices:
             raise ValueError("Mock devices need SIMULATION and a local broker")
         self.window, self.m = window, window.model
         window.transport = "MQTT · 모의 장치"
-        for target in TASKS:
-            window.touch.trial(target, lambda t=target: self.fault(t))
         page = W.QWidget()
         grid = W.QGridLayout(page)
         for i, (label, name) in enumerate(SCENARIOS):
@@ -34,6 +33,10 @@ class MockDevices:
             button.setSizePolicy(W.QSizePolicy.Expanding, W.QSizePolicy.Expanding)
             button.clicked.connect(lambda checked=False, n=name: self.scenario(n))
             grid.addWidget(button, *divmod(i, 2))
+        row = grid.rowCount()
+        for i, target in enumerate(TASKS):
+            grid.addWidget(window.touch.trial(target, lambda t=target: self.fault(t)), row, i)
+        grid.addWidget(Recorder(window).button(), row+1, 0, 1, 2)
         window.touch.tabs.addTab(page, "모의 시험")
         self.process = start(cfg["port"])
 

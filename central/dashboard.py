@@ -104,6 +104,8 @@ class Dashboard(QtWidgets.QWidget):
 
     def closeEvent(self, event):
         self.timer.stop()
+        if getattr(self, "recorder", None):
+            self.recorder.stop()
         if self.model.connected and (self.model.active or self.model.control == "MANUAL"):
             self.model.stop("shutdown")
         event.accept()

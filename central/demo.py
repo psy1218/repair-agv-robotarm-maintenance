@@ -6,6 +6,7 @@ from pathlib import Path
 
 from central.dashboard import Dashboard, QtCore, QtWidgets, Signals, attach_web
 from central.mock_readings import Readings
+from central.recorder import Recorder
 from central.scheduler import Central, stamp
 from common.constants import TASKS
 from common.mqtt import PREFIX
@@ -148,8 +149,10 @@ class DemoWindow(Dashboard):
             button = QtWidgets.QPushButton(name)
             button.clicked.connect(lambda checked=False, k=key: self.scenario(demo, k))
             controls.addWidget(button, i // 4, i % 4)
-        self.touch.trial("EQ-01", lambda: self.scenario(demo, "reset"))
-        self.touch.trial("EQ-02", lambda: self.scenario(demo, "clean"))
+        row = controls.rowCount()
+        controls.addWidget(self.touch.trial("EQ-01", lambda: self.scenario(demo, "reset")), row, 0, 1, 2)
+        controls.addWidget(self.touch.trial("EQ-02", lambda: self.scenario(demo, "clean")), row, 2, 1, 2)
+        controls.addWidget(Recorder(self).button(), row+1, 0, 1, 4)
         self.pulse = QtCore.QTimer(self)
         self.pulse.timeout.connect(demo.step)
         self.pulse.start(1200)

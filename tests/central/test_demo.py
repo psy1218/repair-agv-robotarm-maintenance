@@ -237,6 +237,53 @@ class DemoTest(unittest.TestCase):
         for spot, name in spots.items():
             self.assertEqual(pad.hit(*spot), name)
 
+    def test_mock_tab_buttons(self):
+        from central.dashboard import QtWidgets
+        touch = self.window.touch
+        for target in ("EQ-01", "EQ-02"):
+            names = [b.text() for b in touch.details[target].findChildren(QtWidgets.QPushButton)]
+            self.assertEqual(names, ["‹  공장 관제"])
+        for number, target in (("1", "EQ-01"), ("2", "EQ-02")):
+            self.click("초기화")
+            self.click(f"설비 {number} 모의 고장 발생")
+            self.assertEqual(self.m.active["equipment_id"], target)
+
+    def test_recording(self):
+        import tempfile
+        import time
+        from pathlib import Path
+        from unittest import mock
+        import central.recorder as recorder
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recorder, "PART", 150_000):
+            r = self.window.recorder
+            r.folder = Path(tmp)
+            self.click("화면 녹화 시작")
+            self.assertIn("●", self.window.touch.header.text())
+            end = time.monotonic()+3
+            while time.monotonic() < end:
+                self.app.processEvents()
+                time.sleep(.005)
+            self.window.refresh()
+            self.assertIn("녹화 중지", r.buttons[0].text())
+            r.buttons[0].click()
+            self.assertFalse(r.active)
+            self.assertNotIn("●&nbsp;", self.window.touch.header.text().split("SIMULATION")[1].split("</span>", 4)[-1])
+            files = sorted(Path(tmp).glob("*.avi"))
+            self.assertGreater(len(files), 1)
+            for path in files:
+                data = path.read_bytes()
+                self.assertEqual((data[:4], int.from_bytes(data[4:8], "little")), (b"RIFF", len(data)-8))
+            if importlib.util.find_spec("cv2"):
+                import cv2
+                frames = 0
+                for path in files:
+                    video = cv2.VideoCapture(str(path))
+                    self.assertEqual(video.get(cv2.CAP_PROP_FPS), 10)
+                    while video.read()[0]:
+                        frames += 1
+                    video.release()
+                self.assertTrue(26 <= frames <= 31, frames)
+
     def test_read_only(self):
         from central.web.viewer import Viewer
         server = Viewer(self.m, "PC MOCK", 0)

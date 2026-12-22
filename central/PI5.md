@@ -24,6 +24,17 @@ central/.venv/Scripts/python.exe -B -m central.mock_peer --port 18886
 
 이 버전은 Pi에서 SIMULATION 메시지로 Qt와 MQTT를 검증하는 용도다. REAL 설정은 시작 시 거부한다. 실제 AGV와 설비를 테스트 브로커에 연결하지 않는다. 다음 명령은 현장에서 실행할 절차이며 PC 테스트와 구분한다.
 
+## EQ-02 카메라 화면과 자동 시작
+
+설비2 Pi의 eq02_stream.py가 보낸 최신 영상 한 장씩을 받아 표시한다. 표시 전용이며 MQTT 상태, 작업 배정, VERIFY에는 쓰지 않는다. 주소는 config의 camera 또는 `--camera 주소:8770`, 끄려면 `--camera ""`이다. 설비 2의 카메라 설정은 설비2 Pi가 검사하고 저장한다. 암호화는 없고 설비2 Pi가 허용한 IP만 접속한다.
+
+| 대상 | 배포 폴더에서 실행 | 해제 |
+|---|---|---|
+| 중앙 | `bash central/autostart.sh on sim` | `bash central/autostart.sh off` |
+| 설비2 | `bash eq02_autostart.sh on 172.20.10.3` | `bash eq02_autostart.sh off` |
+
+LCD 녹화(AVI, 10 FPS)와 청소 전후 사진은 중앙 Pi의 ~/repair-media에 저장한다. 남은 공간이 500 MB 미만이면 녹화를 멈춘다. 실제 AGV와 로봇팔이 창을 가리는 조건은 HARDWARE_NOT_TESTED다.
+
 ## 현장 준비 체크리스트
 
 EQ-02 후면 카메라를 별도로 시험할 때는 [영상 시험 절차](vision/README.md)를 따른다. 기본 MQTT 앱에도 명령행 옵션을 제공하는 central/vision/panel.py가 필요하다. 영상 옵션을 사용하지 않으면 OpenCV와 Picamera2를 가져오지 않는다.

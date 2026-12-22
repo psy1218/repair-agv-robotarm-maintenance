@@ -24,4 +24,10 @@ if test -s central/build/lcd.png; then
   echo
   echo LCD_DONE
 fi
+if test -s central/build/camera.png; then
+  echo CAMERA_CAPTURE
+  base64 -w0 central/build/camera.png
+  echo
+  echo CAMERA_DONE
+fi
 python3 -c 'import json,urllib.request; print(json.load(urllib.request.urlopen("http://127.0.0.1:8765/status.json", timeout=3))["source"])'

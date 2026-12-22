@@ -3,6 +3,7 @@
   "port": 1883,
   "execution_mode": "SIMULATION",
   "priority": {"E201": 1},
+  "camera": "172.20.10.2:8770",
   "contamination_key": "contamination",
   "zones": {
     "빨강": {"area": "HOME", "center_mm": [150, 682]},

@@ -3,6 +3,7 @@ from collections import deque
 from datetime import datetime, timezone
 from html import escape
 from math import atan2, degrees, hypot
+from time import monotonic
 
 from common.constants import TASKS
 from central.mock_readings import FIELDS
@@ -51,6 +52,7 @@ QPushButton#stop:pressed {background:#90132b;}
 QPushButton#resume {background:#8a6410;border:1px solid #ffce66;font-size:16px;min-width:88px;}
 QPushButton#resume:disabled {background:#2a3342;border-color:#46536a;color:#9aacc4;}
 QPushButton#trial {background:#4a3a12;border-color:#ffce66;}
+QPushButton#record {background:#4a1a26;border-color:#ff737f;}
 QScrollBar:vertical {width:22px;}
 """
 
@@ -161,7 +163,7 @@ class Canvas(W.QWidget):
         else:
             self.text(cx-r, cy-r, 2*r, 2*r, look["icon"], int(r*1.25), BG, True, Qt.AlignHCenter)
 
-    def gauge(self, cx, cy, r, value, color, size):
+    def gauge(self, cx, cy, r, value, color, size, top=100, digits=0, marks=()):
         area = QtCore.QRectF(cx-r, cy-r, 2*r, 2*r)
         self.p.setBrush(Qt.NoBrush)
         width = max(8, r//5)
@@ -169,8 +171,11 @@ class Canvas(W.QWidget):
         self.p.drawArc(area, 225*16, -270*16)
         if value is not None:
             self.p.setPen(QtGui.QPen(QtGui.QColor(color), width, Qt.SolidLine, Qt.FlatCap))
-            self.p.drawArc(area, 225*16, int(-270*16*value/100))
-        self.text(cx-r, cy-size, 2*r, 2*size, "—" if value is None else f"{value:.0f}%", size, INK, True, Qt.AlignHCenter)
+            self.p.drawArc(area, 225*16, int(-270*16*min(value, top)/top))
+        for mark, shade in marks:
+            self.p.setPen(QtGui.QPen(QtGui.QColor(shade), width+6, Qt.SolidLine, Qt.FlatCap))
+            self.p.drawArc(area, int((225-270*mark/top+1)*16), -2*16)
+        self.text(cx-r, cy-size, 2*r, 2*size, "—" if value is None else f"{value:.{digits}f}%", size, INK, True, Qt.AlignHCenter)
         self.text(cx-r, cy+r*.55, 2*r, 20, "오염도", 13, GRAY, False, Qt.AlignHCenter)
 
     def mouseReleaseEvent(self, event):
@@ -239,18 +244,56 @@ class Detail(Canvas):
     def __init__(self, model, target, samples, uptime):
         super().__init__(model, 280)
         self.target, self.samples, self.uptime = target, samples, uptime
+        self.live, self.large, self.compare = None, False, False
+        self.tiles = QtCore.QRectF()
+
+    def connect_camera(self, view, feed):
+        self.live = view(self.m, feed, self)
+        self.live.clicked.connect(self.resize_camera)
+        self.place()
+        self.live.show()
+
+    def resize_camera(self):
+        """Tap the picture to fill the right side, tap again to return."""
+        self.large = not self.large
+        self.place()
+        self.update()
+
+    def resizeEvent(self, event):
+        self.place()
+
+    def mouseReleaseEvent(self, event):
+        """Tap the cleaning photos to compare them large, tap again to return."""
+        if self.live and self.tiles.contains(QtCore.QPointF(event.pos())):
+            self.compare = not self.compare
+            self.live.setVisible(not self.compare)
+            self.update()
+
+    def place(self):
+        if self.live:
+            wide = self.width()-260
+            top = 0 if self.large else 62
+            self.live.setGeometry(260, top, int(wide if self.large else wide*.64), self.height()-top)
 
     def draw(self, w, h):
         s, left = look(self.m, self.target), 250
+        card = self.live.card() if self.live else None
+        if card:
+            s.update(card)
         self.box(0, 0, left, h, "#3a1826" if s["live"] and s["fault"] else BOX, s["color"] if s["live"] else EDGE, 2)
         self.text(16, 8, left-32, 28, self.target + "  " + NAMES[self.target], 17, INK, True)
-        if self.target == "EQ-02":
+        if card:
+            fault, recover = self.live.limits
+            self.gauge(left/2, 112, 62, card["value"], card["color"], 32, self.live.TOP, 1,
+                       ((recover, GREEN), (fault, RED)))
+        elif self.target == "EQ-02":
             self.gauge(left/2, 112, 62, percent(self.m, self.target) if s["live"] else None, s["color"], 32)
         else:
             self.badge(left/2, 108, 52, s)
         self.text(16, 178, left-32, 38, s["word"] + ("  " + s["code"] if s["fault"] else ""), 27, s["color"], True, Qt.AlignHCenter)
-        self.text(16, 216, left-32, 22, ("필요 작업  " if s["live"] and s["fault"] else "로봇 작업  ") + JOBS[TASKS[self.target][1]], 15, INK, False, Qt.AlignHCenter)
-        self.text(16, h-32, left-32, 22, f'센서 {s["sensor"]} · 수신 {s["received"]}', 13, GRAY, False, Qt.AlignHCenter)
+        self.text(16, 216, left-32, 22, card["note"] if card else ("필요 작업  " if s["live"] and s["fault"] else "로봇 작업  ") + JOBS[TASKS[self.target][1]], 15, INK, False, Qt.AlignHCenter)
+        self.text(16, h-32, left-32, 22, "카메라 · 고장 {:g}% 정상 {:g}%".format(*self.live.limits) if card
+                  else f'센서 {s["sensor"]} · 수신 {s["received"]}', 13, GRAY, False, Qt.AlignHCenter)
         x, wide = left+10, w-left-10
         self.metrics(x, 0, wide, 56)
         mock = [field for field in FIELDS[self.target] if s["live"] and type(s["data"].get(field[0])) in (int, float)]
@@ -262,6 +305,14 @@ class Detail(Canvas):
                     self.reading(x+i*(wide+6)/2, top, (wide-6)/2, 72, field, s["data"][field[0]])
                 top += 78
             self.recent(x, top, wide, h-top)
+        elif self.live and self.compare:
+            self.photos(x, 62, wide, h-62)
+        elif self.live:
+            # The real picture replaces the example lux and temperature values.
+            at = x+int(wide*.64)+6
+            part, row = x+wide-at, (h-68)*.52
+            self.live_trend(at, 62, part, row)
+            self.photos(at, 68+row, part, h-68-row)
         else:
             row, part = (h-68)/2, wide*.62 if mock else wide
             self.trend(x, 62, part, row)
@@ -319,6 +370,39 @@ class Detail(Canvas):
         if not rows:
             self.text(x+14, y+28, w-28, 26, "아직 작업이 없습니다", 14, GRAY)
 
+    def live_trend(self, x, y, w, h):
+        """Every measured frame. Gray is not confirmed yet, a gap means nothing could be measured."""
+        self.box(x, y, w, h)
+        self.text(x+14, y+4, w-28, 24, "오염도 추이", 15, GRAY, True)
+        self.text(x+w-84, y+4, 72, 24, f"{self.live.WINDOW}초", 12, GRAY, False, Qt.AlignRight)
+        now, span = monotonic(), self.live.WINDOW
+        points = [p for p in list(self.live.samples) if now-p[0] <= span]
+        values = [v for _, v, _ in points if v is not None]
+        full = next((f for f in (5, 10, 20, 50) if max(values, default=0) <= f*.95), 100)
+        left, top, wide, tall = x+32, y+36, w-88, h-50
+        spot = lambda t, v: QtCore.QPointF(left+wide*(1-(now-t)/span), top+tall*(1-v/full))
+        for value in (0, full):
+            at = spot(now, value).y()
+            self.p.setPen(QtGui.QPen(QtGui.QColor(EDGE), 1))
+            self.p.drawLine(QtCore.QPointF(left, at), QtCore.QPointF(left+wide, at))
+            self.text(x+4, at-9, 24, 18, value, 12, GRAY, False, Qt.AlignRight)
+        at = spot(now, self.live.limits[0]).y()
+        self.p.setPen(QtGui.QPen(QtGui.QColor(RED), 1, Qt.DashLine))
+        self.p.drawLine(QtCore.QPointF(left, at), QtCore.QPointF(left+wide, at))
+        for a, b in zip(points, points[1:]):
+            if a[1] is not None and b[1] is not None and b[0]-a[0] <= 1:
+                self.p.setPen(QtGui.QPen(QtGui.QColor(BLUE if a[2] and b[2] else GRAY), 2))
+                self.p.drawLine(spot(*a[:2]), spot(*b[:2]))
+        if points and points[-1][1] is not None and now-points[-1][0] <= 1:
+            t, value, sure = points[-1]
+            color, end = BLUE if sure else GRAY, spot(t, value)
+            self.p.setPen(Qt.NoPen)
+            self.p.setBrush(QtGui.QColor(color))
+            self.p.drawEllipse(end, 4, 4)
+            self.text(left+wide+6, end.y()-11, 50, 22, f"{value:.1f}%", 14, INK if sure else GRAY, True)
+        elif not values:
+            self.text(left, top, wide+44, tall, "측정값 없음", 13, GRAY, False, Qt.AlignHCenter)
+
     def trend(self, x, y, w, h):
         self.box(x, y, w, h)
         self.text(x+14, y+4, w-28, 24, "오염도 추이 (%)", 15, GRAY, True)
@@ -343,6 +427,28 @@ class Detail(Canvas):
         clock = lambda t: datetime.fromtimestamp(t).strftime("%H:%M:%S")
         self.text(left, top+tall+4, 80, 18, clock(start), 12, GRAY)
         self.text(left+wide-80, top+tall+4, 80, 18, clock(end), 12, GRAY, False, Qt.AlignRight)
+
+    def photos(self, x, y, w, h):
+        """Taken from confirmed verdicts only. Cropped to the inspected area."""
+        self.tiles = QtCore.QRectF(x, y, w, h)
+        size, big = (w+6)/2, self.compare
+        for i, (name, photo) in enumerate(zip(("청소 전", "청소 후"), self.live.photos)):
+            left = x+i*size
+            self.box(left, y, size-6, h, "#0d192b")
+            self.text(left, y+3, size-6, 22, name, 16 if big else 13, INK, True, Qt.AlignHCenter)
+            room = QtCore.QRectF(left+5, y+26, size-16, h-(54 if big else 46))
+            if photo is None:
+                self.text(left, y+26, size-6, h-32, "사진 없음" if i == 0 or not self.live.photos[0] else "청소 대기",
+                          12, GRAY, False, Qt.AlignHCenter)
+                continue
+            image, at, value = photo
+            fit = QtCore.QSizeF(image.size()).scaled(room.size(), Qt.KeepAspectRatio)
+            self.p.setRenderHint(QtGui.QPainter.SmoothPixmapTransform)
+            self.p.drawImage(QtCore.QRectF(room.center().x()-fit.width()/2, room.center().y()-fit.height()/2,
+                                           fit.width(), fit.height()), image)
+            self.text(left, y+h-(26 if big else 19), size-6, 24 if big else 17,
+                      f"{at}  ·  오염 {value:.1f}%" if big else f"{value:.1f}%", 14 if big else 12,
+                      GREEN if i else RED, True, Qt.AlignHCenter)
 
     def camera(self, x, y, w, h):
         # No frame source yet. Never draw a stand-in picture that could pass for the real window.
@@ -444,6 +550,24 @@ class Factory(Canvas):
     def __init__(self, model, open_detail):
         super().__init__(model, 200)
         self.open_detail, self.spots = open_detail, {}
+        self.camera = None
+
+    def look(self, target):
+        """EQ-02 follows its real camera when there is one. A mock fault stays visible and labelled."""
+        s = look(self.m, target)
+        if target != "EQ-02" or self.camera is None:
+            value = percent(self.m, target) if target == "EQ-02" and s["live"] else None
+            return dict(s, name=NAMES[target], extra=f"오염 {value:.0f}%" if value is not None
+                        else s["code"] if s["live"] and s["fault"] else "")
+        card = self.camera.card()
+        shown = dict(s, name="검사창 · 카메라", extra="")
+        if s["live"] and s["fault"] and not card["fault"]:
+            shown["extra"] = "모의 E202"
+        else:
+            shown.update(card)
+            if card["value"] is not None and card["word"] != "판정 보류":
+                shown["extra"] = f'오염 {card["value"]:.1f}%'
+        return shown
 
     def mouseReleaseEvent(self, event):
         for target, areas in self.spots.items():
@@ -545,12 +669,10 @@ class Factory(Canvas):
         alarm = s["live"] and s["fault"]
         self.box(x, y, w, 60, "#3a1826" if alarm else BOX, s["color"] if s["live"] else EDGE, 2)
         self.text(x+10, y+4, 56, 22, target, 15, INK, True)
-        self.text(x+66, y+4, w-76, 22, NAMES[target], 12, GRAY)
+        self.text(x+66, y+4, w-76, 22, s["name"], 12, GRAY)
         self.badge(x+22, y+41, 11, s)
-        self.text(x+40, y+27, 84, 28, s["word"], 19, s["color"], True)
-        value = percent(self.m, target) if target == "EQ-02" and s["live"] else None
-        extra = f"오염 {value:.0f}%" if value is not None else s["code"] if alarm else ""
-        self.text(x+w-84, y+27, 74, 28, extra, 14, INK, True, Qt.AlignRight)
+        self.text(x+40, y+27, 84 if s["extra"] else w-50, 28, s["word"], 19, s["color"], True)
+        self.text(x+w-84, y+27, 74, 28, s["extra"], 14, INK, True, Qt.AlignRight)
         return QtCore.QRectF(x, y, w, 60)
 
     def draw(self, w, h):
@@ -586,7 +708,7 @@ class Factory(Canvas):
 
         for x, y, name in sorted(self.PLANS, key=lambda plan: plan[0]+plan[1]):
             self.block(x, y, 1.3, 1.3, .9, 0, BOX, True)
-        looks = {target: look(m, target) for target in TASKS}
+        looks = {target: self.look(target) for target in TASKS}
         cards = {"EQ-01": (8, 8), "EQ-02": (wide-184, 8)}
         for target, s in looks.items():
             body = self.machine(target, s, pulse)
@@ -738,17 +860,20 @@ class Touch:
         self.painted = []
 
         plant = page(tabs, "공장 관제")
-        plant.addWidget(self.paint(Factory(self.m, self.open)), 1)
+        self.window = window
+        self.factory = self.paint(Factory(self.m, self.open))
+        plant.addWidget(self.factory, 1)
         plant.addWidget(self.paint(AgvPanel(self.m, 92)))
 
         self.details, self.samples, self.seen, self.uptime = {}, {}, {}, {}
-        self.rows = {}
+        self.rows, self.pictures = {}, {}
         for target in TASKS:
             body = page(tabs, "설비 " + target[-1])
             self.details[target] = body.parentWidget()
             self.samples[target] = deque(maxlen=100)
             self.uptime[target] = [0, 0]
-            body.addWidget(self.paint(Detail(self.m, target, self.samples[target], self.uptime[target])), 1)
+            self.pictures[target] = self.paint(Detail(self.m, target, self.samples[target], self.uptime[target]))
+            body.addWidget(self.pictures[target], 1)
             row = self.rows[target] = W.QHBoxLayout()
             body.addLayout(row)
             back = W.QPushButton("‹  공장 관제")
@@ -844,23 +969,30 @@ class Touch:
             if s["live"] and s["fault"]:
                 active = m.active and m.active["equipment_id"] == target
                 faults.append(f'{target} {s["code"]} ' + ("처리 중" if active else "대기" if target in waiting else "미처리"))
+            elif target == "EQ-02" and self.factory.camera and self.factory.camera.card()["fault"]:
+                faults.append("EQ-02 E202 카메라 감지")
         return ("고장  ·  " + "  /  ".join(faults), RED) if faults else None
 
     def trial(self, target, callback):
-        """Mock window only. A real fault must come from the equipment itself."""
-        button = W.QPushButton("모의 고장 발생")
+        """Mock tab only. A real fault must come from the equipment itself."""
+        button = W.QPushButton(f"설비 {target[-1]} 모의 고장 발생")
         button.setObjectName("trial")
+        button.setSizePolicy(W.QSizePolicy.Expanding, W.QSizePolicy.Expanding)
         button.clicked.connect(lambda checked=False: callback())
-        self.rows[target].addWidget(button)
+        return button
 
     def update(self, transport):
         m = self.m
+        recorder = getattr(self.window, "recorder", None)
         mode = {"AUTO": "자동", "MANUAL": "수동", "HOLD": "일시 정지"}[m.control]
         self.header.setText(" &nbsp;&nbsp; ".join([
             ink("RE:PAIR", "#ffffff", 19), ink("SIMULATION", GOLD, 13),
             ink("● " + transport + (" 연결" if m.connected else " 끊김"), GREEN if m.connected else RED),
             ink(mode, GOLD if m.control == "HOLD" else BLUE),
-            datetime.now().strftime("%H:%M:%S")]))
+            datetime.now().strftime("%H:%M:%S")]
+            + ([ink("●", "#ff3b4b", 14) + "&nbsp;" + ink(recorder.clock(), INK, 12)] if recorder and recorder.active else [])))
+        if recorder:
+            recorder.label()
         self.mark_mode()
         warning = self.warning()
         self.alert.setText(escape(warning[0]) if warning else "")
