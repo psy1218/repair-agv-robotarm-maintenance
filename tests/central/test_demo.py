@@ -183,13 +183,13 @@ class DemoTest(unittest.TestCase):
         touch = self.window.touch
         self.window.resize(800, 480)
         self.window.show()
-        touch.tabs.setCurrentIndex(1)
+        touch.tabs.setCurrentIndex(0)
         self.app.processEvents()
         plant = touch.tabs.currentWidget().layout().itemAt(0).widget()
         plant.grab()
 
         def tap(x, y):
-            touch.tabs.setCurrentIndex(1)
+            touch.tabs.setCurrentIndex(0)
             spot = QtCore.QPointF(x, y)
             left = QtCore.Qt.LeftButton
             plant.mouseReleaseEvent(QtGui.QMouseEvent(QtCore.QEvent.MouseButtonRelease, spot, spot, left, left,
@@ -197,9 +197,12 @@ class DemoTest(unittest.TestCase):
             return touch.tabs.currentWidget()
 
         self.assertEqual(set(plant.spots), {"EQ-01", "EQ-02"})
-        for target, area in plant.spots.items():
-            self.assertIs(tap(area.center().x(), area.center().y()), touch.details[target])
-            self.assertEqual(touch.tabs.indexOf(tap(area.right()+30, area.center().y())), 1)
+        for target, areas in plant.spots.items():
+            for area in areas:
+                self.assertIs(tap(area.center().x(), area.center().y()), touch.details[target])
+        for x, y, _ in plant.PLANS:
+            spot = plant.at(x+.65, y+1.2, .3)
+            self.assertEqual(touch.tabs.indexOf(tap(spot.x(), spot.y())), 0)
 
     def test_pad_geometry(self):
         pad = self.window.touch.pad

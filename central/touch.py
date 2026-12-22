@@ -213,7 +213,7 @@ class AgvPanel(Canvas):
         if task:
             goal = task["equipment_id"]
             where = (goal + " 도착" if area == goal else where + "   →   " + goal) + "   ·   " + JOBS[TASKS[goal][1]]
-        self.text(244, 6, 250, 26, where, 15)
+        self.text(236, 6, w-236-(150 if task and m.acked else 292), 26, where, 15)
         rows = m.history()
         last = rows[0] if rows else {}
         if m.control == "HOLD":
@@ -396,86 +396,195 @@ class Map(Canvas):
 
 
 class Factory(Canvas):
-    """Plant layout. Dashed slots are plans: they carry no state and are never counted."""
-    ZONES = (("조립 공정", "EQ-01", (("컨베이어", "걸림 제거"), ("프레스", "이물 제거"))),
-             ("검사 공정", "EQ-02", (("비전 검사기", "렌즈 청소"), ("포장기", "버튼 조작"))))
+    """Isometric plant map. Placement and routes are schematic.
+
+    The AGV is drawn only at a zone it reported. While it travels, the route is animated
+    instead of the vehicle. Outlined machines are plans: no state, never counted."""
+    TRACK = (2.3, 7.7)
+    STOPS = {"HOME": (7.7, 7.7), "EQ-01": (2.3, 4.8), "EQ-02": (4.8, 2.3)}
+    CORNERS = {("HOME", "EQ-01"): (2.3, 7.7), ("HOME", "EQ-02"): (7.7, 2.3), ("EQ-01", "EQ-02"): (2.3, 2.3)}
+    PLANS = ((.5, .5, "비전 검사기"), (.3, 7.2, "컨베이어"), (7.2, .3, "부품 공급기"), (8.4, 4.4, "포장기"))
 
     def __init__(self, model, open_detail):
-        super().__init__(model, 280)
+        super().__init__(model, 200)
         self.open_detail, self.spots = open_detail, {}
 
     def mouseReleaseEvent(self, event):
-        for target, area in self.spots.items():
-            if area.contains(QtCore.QPointF(event.pos())):
+        for target, areas in self.spots.items():
+            if any(area.contains(QtCore.QPointF(event.pos())) for area in areas):
                 self.open_detail(target)
+                return
 
-    def slot(self, x, y, w, h, title, note):
+    def at(self, x, y, z=0):
+        return QtCore.QPointF(self.cx+(x-y)*self.a, self.top+(x+y)*self.b-z*self.a)
+
+    def shape(self, points, fill=None, edge=None, width=1.0, style=Qt.SolidLine):
+        self.p.setBrush(QtGui.QColor(fill) if fill else Qt.NoBrush)
+        self.p.setPen(QtGui.QPen(QtGui.QColor(edge), width, style) if edge else Qt.NoPen)
+        self.p.drawPolygon(QtGui.QPolygonF([self.at(*point) for point in points]))
+
+    def block(self, x, y, dx, dy, z, base, color, ghost=False):
+        """Visible faces of a box: toward +y, toward +x, and the top."""
+        x2, y2, z2 = x+dx, y+dy, base+z
+        faces = (((x, y2, base), (x2, y2, base), (x2, y2, z2), (x, y2, z2)),
+                 ((x2, y, base), (x2, y2, base), (x2, y2, z2), (x2, y, z2)),
+                 ((x, y, z2), (x2, y, z2), (x2, y2, z2), (x, y2, z2)))
+        for face, shade in zip(faces, (150, 190, 100)):
+            if ghost:
+                self.shape(face, "#12203a", "#58708f", 1.2, Qt.DashLine)
+            else:
+                self.shape(face, QtGui.QColor(color).darker(shade).name(), "#0a1322", 1)
+
+    def glow(self, point, radius, color, strength):
+        shade = QtGui.QRadialGradient(point, radius)
+        inner, outer = QtGui.QColor(color), QtGui.QColor(color)
+        inner.setAlpha(int(strength))
+        outer.setAlpha(0)
+        shade.setColorAt(0, inner)
+        shade.setColorAt(1, outer)
+        self.p.setPen(Qt.NoPen)
+        self.p.setBrush(QtGui.QBrush(shade))
+        self.p.drawEllipse(point, radius, radius*.75)
+
+    def machine(self, target, s, pulse):
+        color = s["color"]
+        alarm = s["live"] and s["fault"]
+        if target == "EQ-01":
+            x, y, dx, dy = .3, 3.8, 1.3, 2
+        else:
+            x, y, dx, dy = 3.8, .3, 2, 1.3
+        self.glow(self.at(x+dx/2, y+dy/2), self.a*2.7, color, (90+110*pulse) if alarm else 70)
+        self.block(x, y, dx, dy, .35, 0, "#50688a")
+        self.block(x+.1, y+.1, dx-.2, dy-.2, 1.25, .35, "#8ea6c6")
+        if target == "EQ-01":  # operator panel with the reset button
+            f = x+dx-.1
+            self.shape(((f, y+.4, .7), (f, y+1.6, .7), (f, y+1.6, 1.4), (f, y+.4, 1.4)), "#16263f", "#c9d8ec", 1)
+            self.p.setPen(QtGui.QPen(QtGui.QColor("#ffffff"), 1))
+            self.p.setBrush(QtGui.QColor("#ff4f5e"))
+            self.p.drawEllipse(self.at(f, y+1, 1.05), self.a*.2, self.a*.24)
+        else:  # inspection window
+            f = y+dy-.1
+            self.shape(((x+.35, f, .65), (x+1.65, f, .65), (x+1.65, f, 1.45), (x+.35, f, 1.45)), "#a9e2ff", "#eef7ff", 1.5)
+            if alarm:
+                self.p.setPen(Qt.NoPen)
+                self.p.setBrush(QtGui.QColor("#5a4630"))
+                for sx, z, r in ((.75, 1.1, .2), (1.15, .95, .14), (1.35, 1.2, .1)):
+                    self.p.drawEllipse(self.at(x+sx, f, z), self.a*r, self.a*r)
+        lamp = self.at(x+.4, y+.4, 2.25)
+        self.p.setPen(QtGui.QPen(QtGui.QColor("#c9d8ec"), 2))
+        self.p.drawLine(self.at(x+.4, y+.4, 1.6), lamp)
+        self.glow(lamp, self.a*.95, color, (120+130*pulse) if alarm else 130)
+        self.p.setBrush(QtGui.QColor(color))
+        self.p.setPen(QtGui.QPen(QtGui.QColor("#ffffff"), 1))
+        self.p.drawEllipse(lamp, self.a*.2, self.a*.2)
+        return QtCore.QRectF(self.at(x, y+dy).x(), lamp.y()-6, (dx+dy)*self.a, self.at(x+dx, y+dy).y()-lamp.y()+6)
+
+    def vehicle(self, x, y):
+        self.glow(self.at(x, y), self.a*2, BLUE, 130)
+        self.block(x-.55, y-.55, 1.1, 1.1, .16, .02, "#0f1a2b")
+        self.block(x-.5, y-.5, 1, 1, .34, .18, "#3f8cff")
+        # The arm folds sideways on screen so that it reads as an arm. It is not a live pose.
+        joints = [self.at(x+d, y-d, z) for d, z in ((-.15, .5), (-.25, 1.15), (.3, 1.6), (.62, 1.05))]
         self.p.setBrush(Qt.NoBrush)
-        self.p.setPen(QtGui.QPen(QtGui.QColor("#4a6080"), 1.5, Qt.DashLine))
-        self.p.drawRoundedRect(QtCore.QRectF(x, y, w, h), 8, 8)
-        self.text(x+4, y+h/2-21, w-8, 21, title, 14, GRAY, True, Qt.AlignHCenter)
-        self.text(x+4, y+h/2, w-8, 20, note, 12, GRAY, False, Qt.AlignHCenter)
+        self.p.setPen(QtGui.QPen(QtGui.QColor("#ffb23e"), max(3, self.a*.17), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        self.p.drawPolyline(QtGui.QPolygonF(joints))
+        self.p.setPen(Qt.NoPen)
+        self.p.setBrush(QtGui.QColor("#fff2d6"))
+        for joint in joints[1:]:
+            self.p.drawEllipse(joint, 2.4, 2.4)
+
+    def route(self, start, goal):
+        pair = (start, goal) if (start, goal) in self.CORNERS else (goal, start)
+        points = QtGui.QPolygonF([self.at(*self.STOPS[start]), self.at(*self.CORNERS[pair]), self.at(*self.STOPS[goal])])
+        self.p.setBrush(Qt.NoBrush)
+        self.p.setPen(QtGui.QPen(QtGui.QColor("#1c59ab"), self.a*.42, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        self.p.drawPolyline(points)
+        pen = QtGui.QPen(QtGui.QColor("#a5d3ff"), 3, Qt.CustomDashLine)
+        pen.setDashPattern([3, 3])
+        pen.setDashOffset(-self.m.utc()*5 % 6)
+        self.p.setPen(pen)
+        self.p.drawPolyline(points)
+
+    def callout(self, x, y, w, target, s):
+        alarm = s["live"] and s["fault"]
+        self.box(x, y, w, 60, "#3a1826" if alarm else BOX, s["color"] if s["live"] else EDGE, 2)
+        self.text(x+10, y+4, 56, 22, target, 15, INK, True)
+        self.text(x+66, y+4, w-76, 22, NAMES[target], 12, GRAY)
+        self.badge(x+22, y+41, 11, s)
+        self.text(x+40, y+27, 84, 28, s["word"], 19, s["color"], True)
+        value = percent(self.m, target) if target == "EQ-02" and s["live"] else None
+        extra = f"오염 {value:.0f}%" if value is not None else s["code"] if alarm else ""
+        self.text(x+w-84, y+27, 74, 28, extra, 14, INK, True, Qt.AlignRight)
+        return QtCore.QRectF(x, y, w, 60)
 
     def draw(self, w, h):
-        m, p = self.m, self.p
+        m = self.m
+        side = 178
+        wide = w-side-8
+        self.box(0, 0, wide, h, "#0d1829")
+        self.b = (h-60)/20
+        self.a = min(self.b*2.15, (wide-24)/20)
+        self.cx, self.top = wide/2, 48
+        pulse = abs(m.utc()*1.2 % 2-1)
+
+        self.shape(((0, 0), (10, 0), (10, 10), (0, 10)), "#1a2b45", "#46618a", 1.5)
+        for i in range(1, 10):
+            self.p.setPen(QtGui.QPen(QtGui.QColor("#243956"), 1))
+            self.p.drawLine(self.at(i, 0), self.at(i, 10))
+            self.p.drawLine(self.at(0, i), self.at(10, i))
+        near, far = self.TRACK
+        ring = ((near, near), (far, near), (far, far), (near, far))
+        self.p.setBrush(Qt.NoBrush)
+        self.p.setPen(QtGui.QPen(QtGui.QColor("#05090f"), self.a*.42, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        self.p.drawPolygon(QtGui.QPolygonF([self.at(*point) for point in ring]))
+
         a, task = m.agv or {}, m.active
         live = bool(a and m.connected and m.fresh(a))
         area, goal = a.get("current_area") if live else None, task["equipment_id"] if task else None
-        half, top = (w-10)/2, h-150
-        lane, stops = top+62, {"HOME": w/2}
-        for i, (zone, target, plans) in enumerate(self.ZONES):
-            x, s = i*(half+10), look(m, target)
-            self.box(x, 0, half, top, "#101d31")
-            self.text(x+14, 5, half-28, 24, zone, 15, GRAY, True)
-            card = QtCore.QRectF(x+12, 34, half*.55, top-46)
-            self.spots[target] = card
-            left, wide = card.x(), card.width()
-            alarm = s["live"] and s["fault"]
-            self.box(left, 34, wide, top-46, "#3a1826" if alarm else BOX, s["color"] if s["live"] else EDGE, 3)
-            self.text(left+12, 40, 64, 26, target, 18, INK, True)
-            self.text(left+76, 40, wide-88, 26, "상세  ›", 13, BLUE, True, Qt.AlignRight)
-            middle = 34+(top-46)/2+4
-            self.badge(left+36, middle, 21, s)
-            self.text(left+68, middle-24, wide-76, 34, s["word"], 26, s["color"], True)
-            self.text(left+68, middle+9, wide-76, 20, s["code"] if alarm else NAMES[target], 13)
-            job = ("필요 작업  " if alarm else "로봇 작업  ") + JOBS[TASKS[target][1]]
-            self.text(left+12, top-38, wide-24, 22, job, 13, INK if alarm else GRAY)
-            stops[target] = left+wide/2
-            x2, tall = left+wide+8, (top-54)/2
-            for j, (title, note) in enumerate(plans):
-                self.slot(x2, 34+j*(tall+8), x+half-12-x2, tall, title, note)
-
-        # Aisle: the AGV is drawn only at a zone it reported, never between zones.
-        self.box(0, top+10, w, 102, "#101d31")
-        self.text(14, top+14, 200, 20, "AGV 통로", 13, GRAY, True)
-        p.setPen(QtGui.QPen(QtGui.QColor("#304a6b"), 6))
-        p.drawLine(QtCore.QPointF(stops["EQ-01"], lane), QtCore.QPointF(stops["EQ-02"], lane))
         if area and goal and area != goal:
-            p.setPen(QtGui.QPen(QtGui.QColor(BLUE), 8))
-            p.drawLine(QtCore.QPointF(stops[area], lane), QtCore.QPointF(stops[goal], lane))
-        for key, x in stops.items():
-            here = key == area
-            if key in TASKS:
-                p.setPen(QtGui.QPen(QtGui.QColor(BLUE if key in (goal, area) else "#304a6b"), 6))
-                p.drawLine(QtCore.QPointF(x, lane), QtCore.QPointF(x, top-10))
-            p.setPen(QtGui.QPen(QtGui.QColor(BLUE if key in (goal, area) else "#4a6588"), 3))
-            p.setBrush(QtGui.QColor("#1b2f49"))
-            p.drawEllipse(QtCore.QPointF(x, lane), 9, 9)
-            if here:
-                self.box(x-58, lane-17, 116, 34, "#1566cf", "#8fc4ff", 2)
-                self.text(x-56, lane-16, 112, 32, "AGV-01", 16, INK, True, Qt.AlignHCenter)
-            note = WORDS.get(m.stage if task else a.get("state"), "") if here else "목적지" if key == goal else (
-                "대기 장소" if key == "HOME" else "")
-            self.text(x-90, lane+19, 180, 22, note, 14, BLUE if here or key == goal else GRAY, True, Qt.AlignHCenter)
-        if not area:
-            self.text(w-214, top+14, 200, 20, "AGV-01 구역 사이" if live else "AGV-01 신호 대기", 13, GRAY, True, Qt.AlignRight)
+            self.route(area, goal)
+        for key, (x, y) in self.STOPS.items():
+            chosen = key in (area, goal)
+            self.shape(((x-.6, y-.6), (x+.6, y-.6), (x+.6, y+.6), (x-.6, y+.6)),
+                       "#1b4f94" if chosen else "#2b3f5e", BLUE if chosen else "#6985ab", 2)
 
-        foot = h-32
-        self.text(4, foot, w*.5, 30, "● 관제 연동   설비 2 · AGV 1", 14, GREEN, True)
-        p.setPen(QtGui.QPen(QtGui.QColor("#6f87a8"), 1.5, Qt.DashLine))
-        p.setBrush(Qt.NoBrush)
-        p.drawRoundedRect(QtCore.QRectF(w-300, foot+8, 24, 14), 3, 3)
-        self.text(w-268, foot, 268, 30, "확장 예정   연동되지 않은 계획 설비", 14, GRAY, True)
+        for x, y, name in sorted(self.PLANS, key=lambda plan: plan[0]+plan[1]):
+            self.block(x, y, 1.3, 1.3, .9, 0, BOX, True)
+        looks = {target: look(m, target) for target in TASKS}
+        cards = {"EQ-01": (8, 8), "EQ-02": (wide-184, 8)}
+        for target, s in looks.items():
+            body = self.machine(target, s, pulse)
+            x, y = cards[target]
+            end = QtCore.QPointF(body.center().x(), body.top()+4)
+            self.p.setPen(QtGui.QPen(QtGui.QColor(s["color"]), 1.5))
+            self.p.drawLine(QtCore.QPointF(x+88, y+58), end)
+            self.spots[target] = (self.callout(x, y, 176, target, s), body)
+        for x, y, name in self.PLANS:
+            spot = self.at(x+.65, y+.65, .9)
+            self.text(spot.x()-45, spot.y()-9, 90, 18, name, 11, "#b4c4da", True, Qt.AlignHCenter)
+        home = self.at(*self.STOPS["HOME"])
+        if area:
+            self.vehicle(*self.STOPS[area])
+            spot = self.at(*self.STOPS[area])
+            self.text(spot.x()-45, spot.y()+self.b*1.1, 90, 18, "AGV-01", 13, "#ffffff", True, Qt.AlignHCenter)
+        if area != "HOME":
+            self.text(home.x()-45, home.y()-9, 90, 18, "HOME", 12, INK, True, Qt.AlignHCenter)
+        self.p.setBrush(Qt.NoBrush)
+        self.p.setPen(QtGui.QPen(QtGui.QColor("#7f97b8"), 1.2, Qt.DashLine))
+        self.p.drawRect(QtCore.QRectF(11, h-35, 15, 10))
+        self.text(32, h-38, 150, 16, "확장 예정 (미연동)", 11, GRAY)
+        self.text(10, h-21, 170, 16, "배치와 경로는 개략도", 11, GRAY)
+        if not area:
+            self.text(wide-150, h-23, 140, 18, "AGV 구역 사이" if live else "AGV 신호 대기", 12, GOLD, True, Qt.AlignRight)
+
+        stats = m.stats()
+        items = (("오늘 완료", f'{stats["done"]}건'), ("성공률", "—" if stats["rate"] is None else f'{stats["rate"]}%'),
+                 ("평균 복구", "—" if stats["seconds"] is None else f'{stats["seconds"]}초'), ("대기 작업", f"{len(m.queue)}건"))
+        tall = (h+6)/4
+        for i, (name, value) in enumerate(items):
+            self.box(wide+8, i*tall, side, tall-6)
+            self.text(wide+20, i*tall, 80, tall-6, name, 13, GRAY)
+            self.text(wide+90, i*tall, side-94, tall-6, value, 24, INK, True, Qt.AlignRight)
 
 
 class Pad(Canvas):
@@ -592,7 +701,11 @@ class Touch:
         layout.addWidget(tabs, 1)
         self.painted = []
 
-        main = page(tabs, "종합 관제")
+        plant = page(tabs, "공장 관제")
+        plant.addWidget(self.paint(Factory(self.m, self.open)), 1)
+        plant.addWidget(self.paint(AgvPanel(self.m, 92)))
+
+        main = page(tabs, "작업 현황")
         row = W.QHBoxLayout()
         row.setSpacing(8)
         main.addLayout(row)
@@ -608,8 +721,6 @@ class Touch:
         self.log.setMinimumHeight(56)
         main.addWidget(self.log, 1)
 
-        page(tabs, "공장 전체").addWidget(self.paint(Factory(self.m, self.open)))
-
         self.rows = {}
         for target in TASKS:
             body = page(tabs, target)
@@ -618,7 +729,7 @@ class Touch:
             body.addWidget(self.paint(Detail(self.m, target, self.samples[target])), 1)
             row = self.rows[target] = W.QHBoxLayout()
             body.addLayout(row)
-            back = W.QPushButton("‹  종합 관제")
+            back = W.QPushButton("‹  공장 관제")
             back.clicked.connect(lambda checked=False: tabs.setCurrentIndex(0))
             row.addWidget(back)
 
