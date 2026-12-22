@@ -361,8 +361,7 @@ class Map(Canvas):
                 x, y = data["center_mm"]
                 p.fillRect(int(x-75), int(y-75), 150, 150, QtGui.QColor(COLORS[color]))
         p.setPen(QtGui.QPen(QtGui.QColor("#101820"), 20))
-        for points in [RING]+BRANCHES:
-            p.drawPolyline(QtGui.QPolygonF([QtCore.QPointF(*point) for point in points]))
+        p.drawPolyline(QtGui.QPolygonF([QtCore.QPointF(*point) for point in RING]))
         p.restore()
         for i, (color, shade) in enumerate(COLORS.items()):
             x, y = 16+(i % 3)*(half-28)/3, h-70+(i//3)*30
@@ -402,7 +401,7 @@ def trace(path, count):
 
 
 def ring_path():
-    """Main loop in map mm, clockwise from the red zone. Traced from the map picture."""
+    """Main loop in map mm, clockwise from the red zone. The branches are covered on the real map."""
     low, high, r = 150, 836, 135
     path = QtGui.QPainterPath(QtCore.QPointF(low, 682))
     path.lineTo(low, low+r)
@@ -417,17 +416,7 @@ def ring_path():
     return path
 
 
-def branch_paths():
-    top = QtGui.QPainterPath(QtCore.QPointF(408, 150))
-    top.cubicTo(450, 240, 550, 240, 596, 150)
-    low = QtGui.QPainterPath(QtCore.QPointF(200, 806))
-    low.cubicTo(290, 935, 420, 950, 493, 836)
-    low.cubicTo(560, 700, 690, 720, 786, 794)
-    return top, low
-
-
 RING = trace(ring_path(), 240)
-BRANCHES = [trace(path, 40) for path in branch_paths()]
 UNIT = 98.6
 
 
@@ -546,7 +535,7 @@ class Factory(Canvas):
             self.p.drawEllipse(joint, 2.4, 2.4)
 
     def route(self, start, goal):
-        """Clockwise along the main loop, never through the branches."""
+        """Clockwise, as agreed with navigation."""
         def nearest(key):
             x, y = (v*UNIT for v in self.stops[key])
             return min(range(len(RING)-1), key=lambda i: hypot(RING[i][0]-x, RING[i][1]-y))
@@ -586,8 +575,6 @@ class Factory(Canvas):
             chosen = zone.get("area") and zone["area"] in (area, goal)
             self.shape(((x-.76, y-.76), (x+.76, y-.76), (x+.76, y+.76), (x-.76, y+.76)), COLORS[name],
                        "#ffffff" if chosen else None, 3)
-        for branch in BRANCHES:
-            self.line(branch, "#151b24", self.a*.17)
         self.line(RING, "#0b0f15", self.a*.2)
         if area in self.stops and goal in self.stops and area != goal:
             self.route(area, goal)
