@@ -178,6 +178,29 @@ class DemoTest(unittest.TestCase):
         self.assertIn("통신 끊김", touch.alert.text())
         self.assertFalse(touch.resume.isVisible())
 
+    def test_factory_opens_only_live_equipment(self):
+        from central.dashboard import QtCore, QtGui
+        touch = self.window.touch
+        self.window.resize(800, 480)
+        self.window.show()
+        touch.tabs.setCurrentIndex(1)
+        self.app.processEvents()
+        plant = touch.tabs.currentWidget().layout().itemAt(0).widget()
+        plant.grab()
+
+        def tap(x, y):
+            touch.tabs.setCurrentIndex(1)
+            spot = QtCore.QPointF(x, y)
+            left = QtCore.Qt.LeftButton
+            plant.mouseReleaseEvent(QtGui.QMouseEvent(QtCore.QEvent.MouseButtonRelease, spot, spot, left, left,
+                                                      QtCore.Qt.NoModifier))
+            return touch.tabs.currentWidget()
+
+        self.assertEqual(set(plant.spots), {"EQ-01", "EQ-02"})
+        for target, area in plant.spots.items():
+            self.assertIs(tap(area.center().x(), area.center().y()), touch.details[target])
+            self.assertEqual(touch.tabs.indexOf(tap(area.right()+30, area.center().y())), 1)
+
     def test_pad_geometry(self):
         pad = self.window.touch.pad
         pad.resize(300, 300)

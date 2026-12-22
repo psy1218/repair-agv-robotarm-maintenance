@@ -395,6 +395,89 @@ class Map(Canvas):
         self.text(x0+14, h-30, wide-28, 20, "AGV가 보고한 구역 기준 · 실시간 좌표 아님", 13, GRAY, False, Qt.AlignHCenter)
 
 
+class Factory(Canvas):
+    """Plant layout. Dashed slots are plans: they carry no state and are never counted."""
+    ZONES = (("조립 공정", "EQ-01", (("컨베이어", "걸림 제거"), ("프레스", "이물 제거"))),
+             ("검사 공정", "EQ-02", (("비전 검사기", "렌즈 청소"), ("포장기", "버튼 조작"))))
+
+    def __init__(self, model, open_detail):
+        super().__init__(model, 280)
+        self.open_detail, self.spots = open_detail, {}
+
+    def mouseReleaseEvent(self, event):
+        for target, area in self.spots.items():
+            if area.contains(QtCore.QPointF(event.pos())):
+                self.open_detail(target)
+
+    def slot(self, x, y, w, h, title, note):
+        self.p.setBrush(Qt.NoBrush)
+        self.p.setPen(QtGui.QPen(QtGui.QColor("#4a6080"), 1.5, Qt.DashLine))
+        self.p.drawRoundedRect(QtCore.QRectF(x, y, w, h), 8, 8)
+        self.text(x+4, y+h/2-21, w-8, 21, title, 14, GRAY, True, Qt.AlignHCenter)
+        self.text(x+4, y+h/2, w-8, 20, note, 12, GRAY, False, Qt.AlignHCenter)
+
+    def draw(self, w, h):
+        m, p = self.m, self.p
+        a, task = m.agv or {}, m.active
+        live = bool(a and m.connected and m.fresh(a))
+        area, goal = a.get("current_area") if live else None, task["equipment_id"] if task else None
+        half, top = (w-10)/2, h-150
+        lane, stops = top+62, {"HOME": w/2}
+        for i, (zone, target, plans) in enumerate(self.ZONES):
+            x, s = i*(half+10), look(m, target)
+            self.box(x, 0, half, top, "#101d31")
+            self.text(x+14, 5, half-28, 24, zone, 15, GRAY, True)
+            card = QtCore.QRectF(x+12, 34, half*.55, top-46)
+            self.spots[target] = card
+            left, wide = card.x(), card.width()
+            alarm = s["live"] and s["fault"]
+            self.box(left, 34, wide, top-46, "#3a1826" if alarm else BOX, s["color"] if s["live"] else EDGE, 3)
+            self.text(left+12, 40, 64, 26, target, 18, INK, True)
+            self.text(left+76, 40, wide-88, 26, "상세  ›", 13, BLUE, True, Qt.AlignRight)
+            middle = 34+(top-46)/2+4
+            self.badge(left+36, middle, 21, s)
+            self.text(left+68, middle-24, wide-76, 34, s["word"], 26, s["color"], True)
+            self.text(left+68, middle+9, wide-76, 20, s["code"] if alarm else NAMES[target], 13)
+            job = ("필요 작업  " if alarm else "로봇 작업  ") + JOBS[TASKS[target][1]]
+            self.text(left+12, top-38, wide-24, 22, job, 13, INK if alarm else GRAY)
+            stops[target] = left+wide/2
+            x2, tall = left+wide+8, (top-54)/2
+            for j, (title, note) in enumerate(plans):
+                self.slot(x2, 34+j*(tall+8), x+half-12-x2, tall, title, note)
+
+        # Aisle: the AGV is drawn only at a zone it reported, never between zones.
+        self.box(0, top+10, w, 102, "#101d31")
+        self.text(14, top+14, 200, 20, "AGV 통로", 13, GRAY, True)
+        p.setPen(QtGui.QPen(QtGui.QColor("#304a6b"), 6))
+        p.drawLine(QtCore.QPointF(stops["EQ-01"], lane), QtCore.QPointF(stops["EQ-02"], lane))
+        if area and goal and area != goal:
+            p.setPen(QtGui.QPen(QtGui.QColor(BLUE), 8))
+            p.drawLine(QtCore.QPointF(stops[area], lane), QtCore.QPointF(stops[goal], lane))
+        for key, x in stops.items():
+            here = key == area
+            if key in TASKS:
+                p.setPen(QtGui.QPen(QtGui.QColor(BLUE if key in (goal, area) else "#304a6b"), 6))
+                p.drawLine(QtCore.QPointF(x, lane), QtCore.QPointF(x, top-10))
+            p.setPen(QtGui.QPen(QtGui.QColor(BLUE if key in (goal, area) else "#4a6588"), 3))
+            p.setBrush(QtGui.QColor("#1b2f49"))
+            p.drawEllipse(QtCore.QPointF(x, lane), 9, 9)
+            if here:
+                self.box(x-58, lane-17, 116, 34, "#1566cf", "#8fc4ff", 2)
+                self.text(x-56, lane-16, 112, 32, "AGV-01", 16, INK, True, Qt.AlignHCenter)
+            note = WORDS.get(m.stage if task else a.get("state"), "") if here else "목적지" if key == goal else (
+                "대기 장소" if key == "HOME" else "")
+            self.text(x-90, lane+19, 180, 22, note, 14, BLUE if here or key == goal else GRAY, True, Qt.AlignHCenter)
+        if not area:
+            self.text(w-214, top+14, 200, 20, "AGV-01 구역 사이" if live else "AGV-01 신호 대기", 13, GRAY, True, Qt.AlignRight)
+
+        foot = h-32
+        self.text(4, foot, w*.5, 30, "● 관제 연동   설비 2 · AGV 1", 14, GREEN, True)
+        p.setPen(QtGui.QPen(QtGui.QColor("#6f87a8"), 1.5, Qt.DashLine))
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(QtCore.QRectF(w-300, foot+8, 24, 14), 3, 3)
+        self.text(w-268, foot, 268, 30, "확장 예정   연동되지 않은 계획 설비", 14, GRAY, True)
+
+
 class Pad(Canvas):
     """Joystick-shaped four-way pad. The contract has no speed or diagonal, so none is implied."""
     SIDES = (("RIGHT", "우회전", 0), ("FORWARD", "전진", 90), ("LEFT", "좌회전", 180), ("BACKWARD", "후진", 270))
@@ -524,6 +607,8 @@ class Touch:
         self.log.setAlignment(Qt.AlignTop)
         self.log.setMinimumHeight(56)
         main.addWidget(self.log, 1)
+
+        page(tabs, "공장 전체").addWidget(self.paint(Factory(self.m, self.open)))
 
         self.rows = {}
         for target in TASKS:
