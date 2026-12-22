@@ -1,0 +1,43 @@
+﻿<!doctype html><html lang=ko><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>EQ-01 RESET</title>
+<style>body{background:#eef3f7;color:#16354f;font:17px/1.6 sans-serif}main{margin:4% auto;padding:3%;max-width:780px;background:white;border-radius:24px}svg{width:100%;background:#f4f8fa}text{text-anchor:middle;font:bold 18px sans-serif;fill:#173955}button{padding:14px;background:teal;color:white;border:none;border-radius:10px;font:inherit;touch-action:none;user-select:none}input[type=range]{width:100%;accent-color:teal}small{color:#54687a}</style>
+<main><b>RE:PAIR　/　EQ-01</b><h2>누름판이 어떻게 돌아올까?</h2>
+<svg viewBox="0 0 730 400">
+<text x="240" y="33">이동판</text><text x="515" y="33">고정판</text><text x="625" y="65">이탈 방지 너트</text>
+<path d="M500 50h30v300h-30z" fill="#204366"/><path d="M500 90h30M500 310h30" stroke="white" stroke-width="24"/>
+<path d="M486 160h14v80h-14z" fill="teal"/><path d="M462 177h24v46h-24z" fill="#687584"/>
+<rect id="sw" y="188" width="23" height="24" rx="4"/>
+<g fill="#8dd8ec"><rect y="118" height="36"/><rect y="246" height="36"/></g>
+<g id="panel"><path d="M220 50h30v300h-30z" fill="#f6cb89"/><path d="M250 188h140v24H250" fill="#ce7926"/>
+<path d="M225 90H640M225 310H640" stroke="#798e9e" stroke-width="12"/>
+<path d="M220 78h14v24h-14zM220 298h14v24h-14zM530 76h23v28h-23zM530 296h23v28h-23z" fill="#425569"/>
+<text x="320" y="181">돌기</text></g>
+<g id="hand"><path d="M30 194h155v-14l34 20-34 20v-14H30" fill="teal"/><text x="112" y="180">로봇팔</text></g>
+<text x="407" y="142">스펀지</text><text x="407" y="270">스펀지</text>
+<text x="620" y="175">버튼 입력</text><circle id="lamp" cx="620" cy="206" r="14"/><text id="state" x="620" y="247"/>
+<text x="365" y="383" id="phase"/></svg>
+<button id="push">꾹 누르고 놓기</button> <button id="play">일시 정지</button>
+<label><input type="checkbox" id="bad">짧은 스펀지 시험</label>
+<input id="slide" type="range" min="0" max="60" aria-label="누름 거리">
+<p id="note"></p><small>슬라이더로 한 단계씩 확인하세요. 표시등은 스위치의 순간 입력입니다. 실제 설비 정상 LED는 복귀 후에도 켜집니다. 움직임을 확대한 원리도이며 힘과 마찰은 실측하지 않았습니다.</small></main>
+<script>
+const e=id=>document.getElementById(id);let x=0,t=0,start=0,m=1,last=0;
+function run(now){
+let dt=Math.min(60,now-last);last=now;
+if(m===1){let a=(now-start)%5600;t=a>1000&&a<3350?60:0}
+let bad=e('bad').checked,goal=bad&&!t?Math.min(x,32):t;
+if(m)x+=Math.sign(goal-x)*Math.min(Math.abs(goal-x),dt*.052);
+e('panel').setAttribute('transform','translate('+x+' 0)');
+e('hand').setAttribute('transform','translate('+x+' 0)');
+e('hand').style.opacity=t>=x&&t>0?1:0;
+e('sw').setAttribute('x',440+Math.max(0,x-50));
+document.querySelectorAll('g rect').forEach(r=>{let a=250+Math.max(x,bad?32:0);r.setAttribute('x',a);r.setAttribute('width',500-a)});
+e('lamp').setAttribute('fill',x>=56?'#00aa74':'#bdcbd5');e('state').textContent=x>=56?'ON':'OFF';
+e('phase').textContent=bad&&!t&&x===32?'복귀 중단 · 판이 헐거워짐':t<x?'③ 스펀지가 판을 왼쪽으로 밀어냄':x>=56?'② 돌기가 스위치를 눌러 입력 발생':!x?'① 대기 · 돌기와 스위치 사이에 틈이 있음':'누름판과 볼트가 함께 오른쪽으로 이동';
+e('note').textContent=bad?'짧은 스펀지는 중간에 복원력을 잃어요. 입력이 풀려도 판이 끝까지 돌아오지 않을 수 있어요.':'파란 스펀지가 늘어나면서 누름판을 왼쪽으로 밀어요. 뒤쪽 너트가 고정판에 닿으면 복귀가 끝납니다.';
+e('slide').value=x;e('play').textContent=m===1?'일시 정지':'자동 재생';requestAnimationFrame(run)}
+e('push').onpointerdown=a=>{a.currentTarget.setPointerCapture(a.pointerId);m=2;t=60};
+e('push').onlostpointercapture=()=>t=0;
+e('slide').oninput=a=>{m=0;x=t=+a.target.value};
+e('play').onclick=()=>{m=m===1?0:1;start=performance.now()};
+e('bad').onchange=()=>{m=1;start=performance.now();x=0};requestAnimationFrame(run)
+</script></html>

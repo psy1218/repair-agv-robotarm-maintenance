@@ -1,0 +1,127 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>EQ-01 · Named7 조립 실습</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1180px;padding:22px;font:16px/1.6 "Malgun Gothic",sans-serif;background:#eef3f4;color:#163144}header,nav,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header{justify-content:space-between}b,small{color:#006c65}h2{margin:8px 0}button,select,input{accent-color:#03786f;cursor:pointer;font:inherit}button,select{border:1px solid #c4d4db;border-radius:10px;padding:8px 12px;background:white;color:inherit}button.on,#push{background:#006d65;color:white;border-color:#006d65}nav{margin:14px 0}main{display:grid;grid-template-columns:1.6fr 1fr;gap:14px}article,aside,footer{background:white;border-radius:18px;padding:18px;min-width:0}canvas{width:100%;display:block;background:#162e40;border-radius:12px;touch-action:none}aside{display:flex;flex-direction:column}p{margin:9px 0}#glue{background:#fff0cd;padding:12px;border-radius:10px}#warn{color:#a04324}#push{user-select:none;touch-action:none}footer{margin-top:14px}.row{margin-top:10px}input[type=range]{flex:1;min-width:70px}input[type=number]{width:70px}#fr{margin-top:auto}#out{padding:10px;background:#e5f6f4} @media(max-width:780px){main{display:block}body{padding:8px}button{padding:6px}aside{margin-top:8px}}
+</style>
+<header><b>RE:PAIR　 /　 EQ-01　 ·　 NAMED7</b><button id="auto">▷ 전체 조립 재생</button></header>
+<div class="row"><label>배선 구멍 <select id="dir"><option value="1">위 · 사진 2</option><option value="-1">아래 · 사진 3의 핀 방향</option></select></label>
+<label>핀 반대쪽 PCB 끝 → 검은 버튼 중심 <input id="offset" type="number" min="5" max="10" step=".1" value="8"> mm</label>
+<button id="zoom">모듈 확대</button></div>
+<small id="align"></small><nav id="tabs"></nav>
+<main><article><canvas id="view" width="1200" height="900"></canvas>
+<div class="row"><button id="front">앞</button><button id="side">옆</button><button id="back">뒤</button><button id="again">↻ 다시</button><small>드래그로 회전 · 휠로 확대</small></div>
+<div class="row"><button id="push">꾹 누르고 놓기</button><input id="move" type="range" min="0" max="100" value="0"><b id="signal"></b></div>
+<div class="row"><label><input type="checkbox" id="short">스펀지가 짧을 때</label><small>입력은 스위치 순간 상태</small></div>
+</article><aside><b id="step"></b><h2 id="title"></h2><p id="how"></p><p id="glue"></p><p id="warn"></p>
+<div class="row" id="fr"><button id="prev">← 이전</button><button id="next" class="on">다음 →</button></div></aside></main>
+<footer><b>스펀지 재단 · 0.8 × 0.8 cm 네 조각</b>　두께는 버튼을 붙인 뒤 정하세요.
+<div class="row">스위치 높이 H <input type="number" id="height" min="3" max="12" step=".1" value="6">mm
+<select id="tip"><option value="1">Tip1 · 1.16 mm</option><option value="2" selected>Tip2 · 2.12 mm</option><option value="3">Tip3 · 3.08 mm</option></select></div>
+<p id="out"></p>
+거치대 앞면부터 검은 버튼 꼭대기까지 잰 높이 H에 모듈 부착 테이프가 포함됩니다. 돌기 접착층은 얇다고 가정합니다. 대기 틈 0.5 mm, 스펀지 초기 압축 10%는 가조립 시작값입니다. 두꺼운 접착층은 별도 반영하세요.
+<p><small>실제 STL 6개 형상 사용 · 전자부품과 부착물은 개념 모형 · 클릭 이동량 0.3 mm 가정 · 마찰, 탄성, 클릭 거리 및 내구성 미검증</small></p></footer>
+<script>
+const data=DATA;
+const $=id=>document.getElementById(id),cv=$('view'),g=cv.getContext('webgl',{antialias:true,preserveDrawingBuffer:true});
+let steps=[
+['부품','6개를 먼저 구분해요','왼쪽은 본체, 오른쪽 위부터 거치대와 누름판, 맨 아래는 돌기 3개예요. 누름판은 글자가 보이게 놓았어요.','아직 붙이지 마세요. 누름판의 네 핀이 거치대 구멍을 자유롭게 통과하는지 먼저 확인하세요.','화면 오른쪽 가운데 누름판은 앞면입니다. 핀을 비틀거나 억지로 밀지 마세요.',.24,0,390],
+['모듈','검은 스위치를 정중앙에','거치대의 관 4개는 뒤쪽으로, 평평한 면은 앞으로 둡니다. 검은 버튼을 네 가이드 구멍의 대각선 교점에 맞추세요. 사각 구멍은 배선용이에요.','노랑 · 얇은 절연 양면테이프를 기판 뒷면의 평평한 곳에 붙입니다. 기판과 납땜부가 흔들리지 않게 받치세요.','핀을 아래로 두려면 위 메뉴에서 아래를 선택하세요. 모듈과 거치대를 함께 돌립니다.',0,0,112],
+['스펀지','부드러운 스펀지 4개','파란 조각을 버튼 중심에서 좌우·상하로 각각 약 1.6 cm 떨어진 네 곳에 붙여요. 한 변 0.8 cm. 두께는 아래 계산기로 맞춰요.','얇은 양면테이프로 스펀지의 거치대 쪽 한 면만 고정합니다. 반대쪽은 누름판에 닿기만 해요.','폼 양면테이프 자체를 복귀 스펀지로 쓰지 마세요. 눌렀다 놓으면 바로 살아나는 부드러운 재료를 쓰세요.',0,0,112],
+['돌기','누름판 뒷면에 돌기 하나','핀 4개가 보이는 면 정중앙에 돌기의 넓은 밑면을 댑니다. 좁은 끝은 검은 스위치 쪽이에요. 아래에서 돌기를 바꿔 보세요.','주황 · 얇은 양면테이프로 임시 부착하세요. 시험 후 필요한 경우에만 PLA용 본드를 밑면에 소량 사용해요.','3개를 겹치지 마세요. 핀에는 본드를 바르지 않아요.',2.72,0,112],
+['결합','핀을 일직선으로 끼워요','누름판의 네 핀을 거치대의 네 관에 동시에 끼웁니다. 가운데 돌기와 스위치가 마주 보고 대기 중에는 살짝 떨어져야 해요.','판과 판 사이, 핀과 관 사이는 무접착입니다. 스펀지 네 개가 대기 상태에서도 살짝 눌려 있어야 해요.','손으로 눌러 보고 걸리면 핀과 관의 출력 찌꺼기부터 확인하세요.',1.23,0,135],
+['이탈 방지','뒤로 나온 핀에만 테이프','앞판을 원하는 대기 간격으로 잡고 뒤쪽의 네 핀에 주황색 띠처럼 폭 3~4 mm 투명테이프를 감으세요. 띠 안쪽 끝이 관 끝에 가볍게 닿도록 맞춥니다.','투명테이프를 여러 바퀴 감아 바깥지름을 구멍 4.9 mm보다 크게 만드세요. 뒤쪽으로 밀릴 공간을 남기세요.','핀과 관을 함께 감으면 움직이지 않아요. 이 띠는 빠짐 방지용으로 과압을 막지 못해요.',2.48,0,142],
+['작동','누르고 놓을 때 옆에서 보기','왼쪽 누름판과 긴 핀이 함께 오른쪽으로 이동해요. 돌기가 버튼을 누르고 파란 스펀지가 압축돼요. 놓으면 스펀지가 판을 밀고 테이프 띠가 관 끝에서 멈춰요.','아래 버튼을 꾹 눌렀다 놓으세요. 짧은 스펀지 시험에서는 입력이 풀려도 판이 중간에 남아요.','실물은 좌우에 얇은 단단한 받침을 덧대어 클릭 직후 추가 이동을 제한하세요. 먼저 손으로 중앙과 가장자리를 시험하세요.',Math.PI/2,0,123],
+['본체','거치대 양옆만 붙여요','본체 사각 구멍으로 배선과 뒤쪽 관을 넣습니다. 누름판 중심은 바닥에서 20.5 cm로 먼저 맞춰요. 핀이 본체에 닿지 않는지 확인하세요.','노랑 · 거치대 뒷면 양쪽 가장자리에 폭 1 cm × 길이 7 cm 강력 양면테이프를 한 줄씩 붙이세요. 본체 바닥에는 폼 양면테이프를 앞뒤 두 줄로 붙입니다.','영구 고정 전에 F로 경고를 켜고 눌러 초록불과 RELEASED를 확인하세요. 중앙과 상하좌우 2회씩, 총 10회 권장.',.62,0,345]];
+let pr=g.createProgram();
+for(let [type,src] of [[g.VERTEX_SHADER,'attribute vec3 p,n;uniform vec3 pos,size,cam;uniform vec2 dim;varying float l;vec3 rot(vec3 a){float c=cos(cam.x),s=sin(cam.x),d=cos(cam.y),t=sin(cam.y);float z=s*a.x+c*a.z;return vec3(c*a.x-s*a.z,d*a.y-t*z,t*a.y+d*z);}void main(){vec3 a=rot(p*size+pos);gl_Position=vec4(1.5*a.x/dim.x,2.*a.y/dim.x,-a.z/500.,1.);l=.58+.42*dot(rot(n),normalize(vec3(-.35,.6,.85)));}'],[g.FRAGMENT_SHADER,'precision mediump float;uniform vec3 col;varying float l;void main(){gl_FragColor=vec4(col*l,1.);}']]){
+let s=g.createShader(type);g.shaderSource(s,src);g.compileShader(s);if(!g.getShaderParameter(s,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(s));g.attachShader(pr,s)}
+g.linkProgram(pr);g.useProgram(pr);g.enable(g.DEPTH_TEST);g.clearColor(.08,.17,.24,1);
+let mesh={},u=k=>g.getUniformLocation(pr,k);
+for(let [key,str] of Object.entries(data)){
+let buf=Uint8Array.from(atob(str),c=>c.charCodeAt(0)),v=new DataView(buf.buffer),a=[];
+for(let i=84;i<buf.length;i+=50)for(let j=1;j<=3;j++)for(let k of [j,0])for(let h=0;h<3;h++)a.push(v.getFloat32(i+k*12+4*h,true)*(h===1?1:-1));
+let b=g.createBuffer();g.bindBuffer(g.ARRAY_BUFFER,b);g.bufferData(g.ARRAY_BUFFER,new Float32Array(a),g.STATIC_DRAW);mesh[key]=[b,a.length/6]}
+let cream=[1,.93,.77],blue=[.19,.8,1],orange=[1,.51,.13],gold=[1,.82,.1],black=[.09,.12,.15];
+function draw(key,x,y,z,col=cream,w=1,h=1,d=1){
+let [b,n]=mesh[key];g.bindBuffer(g.ARRAY_BUFFER,b);for(let [k,o] of [['p',0],['n',12]]){let j=g.getAttribLocation(pr,k);g.enableVertexAttribArray(j);g.vertexAttribPointer(j,3,g.FLOAT,false,24,o)}
+g.uniform3f(u('pos'),x,y,z);g.uniform3f(u('size'),w,h,d);g.uniform3fv(u('col'),col);g.drawArrays(g.TRIANGLES,0,n)}
+function box(x,y,z,w,h,d,c){draw('cube',x,y,z,c,w,h,d)}
+let i=0,ang,tilt,scale,start,cycle=false,hold=false,slide=false,last=0,travel=0;
+function go(j){i=(j+8)%8;[a,b,c,d,f,ang,tilt,scale]=steps[i];$('title').textContent=b;$('step').textContent='0'+(i+1)+' / 08';$('how').textContent=c;$('glue').textContent=d;$('warn').textContent=f;start=performance.now();travel=0;slide=false;hold=false;[...$('tabs').children].forEach((el,k)=>el.className=k===i?'on':'');$('next').textContent=i===7?'처음으로':'다음 →'}
+function auto(on){cycle=on;$('auto').textContent=on?'Ⅱ 단계 자동 넘김 중지':'▷ 전체 조립 재생'}
+steps.forEach((s,j)=>{let b=document.createElement('button');b.textContent=(j+1)+' '+s[0];b.onclick=()=>{auto(false);go(j)};$('tabs').append(b)});
+$('auto').onclick=()=>{auto(!cycle);if(cycle)go(0)};
+$('prev').onclick=()=>go(i-1);$('next').onclick=()=>go(i+1);$('again').onclick=()=>go(i);
+for(let [k,r] of [['front',0],['side',Math.PI/2],['back',Math.PI]])$(k).onclick=()=>{ang=r;tilt=0};
+cv.onpointerdown=e=>cv.setPointerCapture(e.pointerId);cv.onpointermove=e=>{if(cv.hasPointerCapture(e.pointerId)){ang-=e.movementX*.012;tilt+=e.movementY*.012}};
+cv.onwheel=e=>{e.preventDefault();scale=Math.max(20,Math.min(520,scale*Math.exp(e.deltaY*.001)))};
+function manual(){auto(false);if(i!==6)go(6);slide=true}
+$('push').onpointerdown=e=>{manual();hold=true;e.currentTarget.setPointerCapture(e.pointerId)};
+$('push').onlostpointercapture=()=>hold=false;
+$('move').oninput=()=>{manual();travel=$('move').value/100;hold=null};
+$('short').onchange=()=>{auto(false);go(6)};
+function update(){
+let H=+$('height').value,T=[0,1.16,2.12,3.08][+$('tip').value],D=H+T+.5;
+$('out').textContent=H<3||H>12?'H를 3~12 mm 범위로 입력하세요.':D>11.36?'핀 끝 테이프 공간이 부족해요. 더 낮은 돌기나 얇은 접착층으로 다시 맞추세요.':'예시 계산　판 사이 '+D.toFixed(2)+' mm　 /　스펀지 두께 약 '+(D/9).toFixed(2)+' cm　 /　뒤로 남는 핀 '+(20.36-D-6).toFixed(2)+' mm';
+}
+$('height').oninput=update;$('tip').onchange=()=>{update();go(i)};update();go(1);
+function align(){
+ let up=$('dir').value==='1', off=offsetMM();
+ $('align').textContent=(up?'사진 3의 모듈을 180° 돌려 3핀을 위로':'사진 3 그대로 3핀을 아래로')+' · 판 왼쪽 48 / 위 49 mm가 버튼 중심 · 배선 구멍 중심은 위에서 '+(up?30:68)+' mm · 기판 중심은 버튼보다 '+(up?'위':'아래')+'로 '+(10-off).toFixed(1)+' mm (8 mm는 사진 추정값)';
+}
+function offsetMM(){return Math.max(5,Math.min(10,Number($('offset').value)||8))}
+$('offset').oninput=align;$('dir').onchange=align;align();
+$('zoom').onclick=()=>{auto(false);go(2);scale=59};
+function carrier(x,y,z){let r=-Number($('dir').value);draw('Carrier',x+48*r,y-49*r,z,cream,r,r,1)}
+
+function render(now){
+let t=(now-start)/1000;if(cycle&&t>7){if(i===7)auto(false);else go(i+1);t=0}
+let q=1-Math.min(1,t/2.2);q=q*q*(3-2*q);
+let dt=Math.min(.06,(now-last)/1000);last=now;
+let target=slide?hold===null?travel:hold?1:0:(t%5>1&&t%5<3?1:0);
+if(i===6){if($('short').checked&&target===0)target=Math.min(travel,.43);travel+=Math.sign(target-travel)*Math.min(Math.abs(target-travel),dt*1.25)}
+$('move').value=travel*100;$('signal').textContent=i!==6?'':travel>.92?'입력 ON':travel===.43?'복귀 미완료':'입력 OFF';
+g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT);g.uniform3f(u('cam'),ang,tilt,0);g.uniform2f(u('dim'),scale,0);
+let tip=+$('tip').value,L=[0,1.16,2.12,3.08][tip];
+if(i===0){
+draw('Body',12,-140,0);carrier(134,95,0);draw('Push70',167,-50,0);
+for(let j=1;j<=3;j++)draw('Tip'+j,65+j*36,-103,0,orange)
+}else{
+let y=i===7?65:0,z=i===7?3+q*75:0;
+if(i===7)draw('Body',92,-140,0);
+let H=Math.min(12,Math.max(3,+$('height').value||6)),rest=H+L+.5,delta=i===6?.8*travel:0;
+let gap=rest-delta+(i===4?35*q:0),p=z+gap;
+if(i!==3){
+carrier(0,y,z);
+if(i===7)for(let x of [-42,42])box(x,y,z-2.32,10,70,1.36,gold);
+let m=z+(i===1?28*q:0);
+let r=Number($('dir').value),off=offsetMM(),cy=y+r*(10-off),edge=20-off;
+let metal=[.83,.84,.84],dark=[.055,.06,.07],brass=[1,.85,.48];
+box(0,cy,m+.25,13,16,.5,gold);
+box(0,cy,m+1.3,15,20,1.6,dark);
+let top=Math.min(4.5,H-.7);
+box(0,y,m+(top+2.1)/2,6,6,top-2.1,metal);
+let contact=H-Math.max(0,delta-.5);
+draw('disc',0,y,m+contact,black,1.95,1.95,contact-top);
+for(let x of [-1,1]){
+ draw('disc',x*5.3,y-r*1.6,m+2.2,[.24,.24,.21],1.55,1.55,.1);
+ for(let dy of [1.4,16])draw('disc',x*4.2,y+r*(dy-off),m+2.21,metal,.83,.83,.11);
+}
+box(0,y+r*(edge-4.3),m+2.45,3,1.4,.7,metal);
+box(0,y+r*(edge-1.35),m+3.2,7.6,2.5,2.2,black);
+for(let j of [-1,0,1]){
+ let x=j*2.54,end=edge+6;
+ box(x,y+r*(edge+3),m+3.2,.65,6,.65,brass);
+ box(x,y+r*end,m-1.4,1.4,1.4,10,[black,[.9,.23,.15],gold][1+j*r]);
+}
+if(i>=2)for(let x of [-16,16])for(let Y of [-16,16]){
+let h=i===6&&$('short').checked?Math.min(rest-.344,gap):Math.min(rest/.9,gap);box(x,y+Y,z+h/2+(i===2?23*q:0),8,8,h,blue)}
+}
+if(i>=3){
+draw('Push70',35,y-35,p+1.64);
+draw('Tip'+tip,5,y-5,p-(i===3?20*q:0),orange);
+if(i>=5)for(let x of [-26,26])for(let Y of [-26,26])draw('ring',x,y+Y,z-6-delta-(i===5?q*18:0),orange)
+}}
+document.title="EQ-01 Named7 · "+(i+1)+" / 8";requestAnimationFrame(render)}
+requestAnimationFrame(render)
+</script></html>
+

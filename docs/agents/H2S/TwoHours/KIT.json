@@ -1,0 +1,262 @@
+{
+    "error_string": "Success.",
+    "layer_height": 0.23999999463558197,
+    "peak_rss_mb": 160.9140625,
+    "plate_index": 0,
+    "return_code": 0,
+    "sliced_plates": [
+        {
+            "feature_type_times": {
+                "Bottom surface": 1023.2100830078125,
+                "Bridge": 103.95624542236328,
+                "Custom": 319.74432373046875,
+                "Flush": 29.0,
+                "Gap infill": 5.385527610778809,
+                "Inner wall": 748.670166015625,
+                "Internal solid infill": 2419.680908203125,
+                "Outer wall": 814.7271118164063,
+                "Sparse infill": 214.29876708984375,
+                "Top surface": 526.0474243164063,
+                "Travel": 441.40826416015625,
+                "Undefined": 432.040283203125
+            },
+            "filament_change_times": 0,
+            "filaments": [
+                {
+                    "filament_id": "GFL99",
+                    "id": 1,
+                    "main_used_g": 59.692256927490234,
+                    "total_used_g": 59.692256927490234
+                }
+            ],
+            "id": 1,
+            "layer_filament_change": 0,
+            "main_predication": 6268.294921875,
+            "obj_cached_cnt": 0,
+            "objects": [
+                {
+                    "bbox": {
+                        "depth": 32.000003814697266,
+                        "height": 1.9199999570846558,
+                        "width": 190.0,
+                        "x": 90.0391616821289,
+                        "y": 242.8294677734375,
+                        "z": 0.0
+                    },
+                    "id": 41,
+                    "name": "Camera190",
+                    "triangle_count": 288
+                },
+                {
+                    "bbox": {
+                        "depth": 74.0,
+                        "height": 1.6799999475479126,
+                        "width": 74.0,
+                        "x": 206.03916931152344,
+                        "y": 166.82949829101563,
+                        "z": 0.0
+                    },
+                    "id": 9,
+                    "name": "ResetMount",
+                    "triangle_count": 248
+                },
+                {
+                    "bbox": {
+                        "depth": 74.0,
+                        "height": 1.6799999475479126,
+                        "width": 73.99999237060547,
+                        "x": 130.03921508789063,
+                        "y": 166.82949829101563,
+                        "z": 0.0
+                    },
+                    "id": 13,
+                    "name": "Window50",
+                    "triangle_count": 128
+                },
+                {
+                    "bbox": {
+                        "depth": 66.0,
+                        "height": 5.0,
+                        "width": 100.00000762939453,
+                        "x": 180.03915405273438,
+                        "y": 98.82952880859375,
+                        "z": 0.0
+                    },
+                    "id": 33,
+                    "name": "LCD",
+                    "triangle_count": 52
+                },
+                {
+                    "bbox": {
+                        "depth": 117.37973022460938,
+                        "height": 5.0,
+                        "width": 117.37973022460938,
+                        "x": 93.5687255859375,
+                        "y": 83.17049407958984,
+                        "z": 0.0
+                    },
+                    "id": 37,
+                    "name": "LCD",
+                    "triangle_count": 52
+                },
+                {
+                    "bbox": {
+                        "depth": 50.0,
+                        "height": 4.320000171661377,
+                        "width": 50.00000762939453,
+                        "x": 230.03915405273438,
+                        "y": 46.829551696777344,
+                        "z": 0.0
+                    },
+                    "id": 5,
+                    "name": "Push50",
+                    "triangle_count": 236
+                },
+                {
+                    "bbox": {
+                        "depth": 98.48999786376953,
+                        "height": 12.0,
+                        "width": 12.0,
+                        "x": 109.96076965332031,
+                        "y": 120.8498306274414,
+                        "z": 0.0
+                    },
+                    "id": 45,
+                    "name": "Guide",
+                    "triangle_count": 20
+                },
+                {
+                    "bbox": {
+                        "depth": 98.48999786376953,
+                        "height": 12.0,
+                        "width": 11.99999713897705,
+                        "x": 95.9607925415039,
+                        "y": 122.13290405273438,
+                        "z": 0.0
+                    },
+                    "id": 49,
+                    "name": "Guide",
+                    "triangle_count": 20
+                },
+                {
+                    "bbox": {
+                        "depth": 12.00000286102295,
+                        "height": 12.0,
+                        "width": 98.48999786376953,
+                        "x": 129.54917907714844,
+                        "y": 69.17051696777344,
+                        "z": 0.0
+                    },
+                    "id": 53,
+                    "name": "Guide",
+                    "triangle_count": 20
+                },
+                {
+                    "bbox": {
+                        "depth": 98.48999786376953,
+                        "height": 12.0,
+                        "width": 12.000001907348633,
+                        "x": 81.96080780029297,
+                        "y": 123.12776184082031,
+                        "z": 0.0
+                    },
+                    "id": 57,
+                    "name": "Guide",
+                    "triangle_count": 20
+                },
+                {
+                    "bbox": {
+                        "depth": 35.0,
+                        "height": 1.440000057220459,
+                        "width": 35.000003814697266,
+                        "x": 90.30999755859375,
+                        "y": 83.84986114501953,
+                        "z": 0.0
+                    },
+                    "id": 25,
+                    "name": "Pad35",
+                    "triangle_count": 108
+                },
+                {
+                    "bbox": {
+                        "depth": 19.999998092651367,
+                        "height": 1.9199999570846558,
+                        "width": 46.0,
+                        "x": 171.34844970703125,
+                        "y": 47.17055130004883,
+                        "z": 0.0
+                    },
+                    "id": 17,
+                    "name": "LEDpair",
+                    "triangle_count": 500
+                },
+                {
+                    "bbox": {
+                        "depth": 45.99999237060547,
+                        "height": 1.9199999570846558,
+                        "width": 20.000001907348633,
+                        "x": 59.960838317871094,
+                        "y": 150.4334259033203,
+                        "z": 0.0
+                    },
+                    "id": 21,
+                    "name": "LEDpair",
+                    "triangle_count": 500
+                },
+                {
+                    "bbox": {
+                        "depth": 22.0,
+                        "height": 10.0,
+                        "width": 36.000003814697266,
+                        "x": 133.3484649658203,
+                        "y": 45.17053985595703,
+                        "z": 0.0
+                    },
+                    "id": 29,
+                    "name": "Grip20",
+                    "triangle_count": 48
+                }
+            ],
+            "times": {
+                "conflict_check_time": 41,
+                "detect_overhangs_time": 2,
+                "export_gcode_time": 638,
+                "flush_plan_time": 0,
+                "generate_support_material_time": 6,
+                "infill_generate_time": 116,
+                "infill_time": 147,
+                "ironing_time": 0,
+                "make_perimeters_time": 47,
+                "multifilament_segment_2d_time": 0,
+                "other_slice_time": 2,
+                "prepare_infill_time": 31,
+                "region_split_time": 0,
+                "skirt_brim_time": 5,
+                "slice_layers_time": 22,
+                "sliced_time": 917,
+                "sliced_time_with_cache": 643,
+                "support_detect_time": 0,
+                "support_interface_time": 0,
+                "support_normal_generate_time": 0,
+                "support_toolpath_time": 0,
+                "support_tree_generate_time": 0,
+                "toolpath_time": 19,
+                "wall_time": 25,
+                "wipe_tower_time": 7
+            },
+            "total_predication": 6636.67138671875,
+            "triangle_count": 2240,
+            "warning_message": ""
+        }
+    ],
+    "sparse_infill_density": 15.0,
+    "times": {
+        "export_3mf_time": 0,
+        "export_slicedata_time": 0,
+        "export_time": 0,
+        "import_time": 15,
+        "load_slicedata_time": 0,
+        "prepare_time": 107
+    },
+    "wall_loops": 2
+}

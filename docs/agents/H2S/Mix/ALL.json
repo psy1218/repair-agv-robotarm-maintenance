@@ -1,0 +1,340 @@
+{
+    "error_string": "Success.",
+    "layer_height": 0.23999999463558197,
+    "peak_rss_mb": 181.4140625,
+    "plate_index": 0,
+    "return_code": 0,
+    "sliced_plates": [
+        {
+            "feature_type_times": {
+                "Bottom surface": 1452.12939453125,
+                "Bridge": 133.07232666015625,
+                "Custom": 319.609130859375,
+                "Flush": 29.0,
+                "Gap infill": 107.67658233642578,
+                "Inner wall": 1065.0711669921875,
+                "Internal solid infill": 3279.372314453125,
+                "Outer wall": 1141.1929931640625,
+                "Sparse infill": 460.0379943847656,
+                "Top surface": 770.3674926757813,
+                "Travel": 645.9299926757813,
+                "Undefined": 636.6820068359375
+            },
+            "filament_change_times": 0,
+            "filaments": [
+                {
+                    "filament_id": "GFL99",
+                    "id": 1,
+                    "main_used_g": 87.7847900390625,
+                    "total_used_g": 87.7847900390625
+                }
+            ],
+            "id": 1,
+            "layer_filament_change": 0,
+            "main_predication": 9026.3662109375,
+            "obj_cached_cnt": 0,
+            "objects": [
+                {
+                    "bbox": {
+                        "depth": 27.99998664855957,
+                        "height": 1.9199999570846558,
+                        "width": 250.0,
+                        "x": 47.577091217041016,
+                        "y": 271.6971740722656,
+                        "z": 0.0
+                    },
+                    "id": 65,
+                    "name": "Camera",
+                    "triangle_count": 288
+                },
+                {
+                    "bbox": {
+                        "depth": 74.00000762939453,
+                        "height": 1.440000057220459,
+                        "width": 74.0,
+                        "x": 223.57708740234375,
+                        "y": 195.69717407226563,
+                        "z": 0.0
+                    },
+                    "id": 5,
+                    "name": "Window40",
+                    "triangle_count": 128
+                },
+                {
+                    "bbox": {
+                        "depth": 74.00000762939453,
+                        "height": 1.440000057220459,
+                        "width": 74.0,
+                        "x": 147.57713317871094,
+                        "y": 195.69717407226563,
+                        "z": 0.0
+                    },
+                    "id": 9,
+                    "name": "Window50",
+                    "triangle_count": 128
+                },
+                {
+                    "bbox": {
+                        "depth": 74.0,
+                        "height": 1.440000057220459,
+                        "width": 74.0,
+                        "x": 223.57708740234375,
+                        "y": 119.69721984863281,
+                        "z": 0.0
+                    },
+                    "id": 13,
+                    "name": "Window60",
+                    "triangle_count": 128
+                },
+                {
+                    "bbox": {
+                        "depth": 74.0,
+                        "height": 1.6799999475479126,
+                        "width": 74.0,
+                        "x": 147.57711791992188,
+                        "y": 119.69721984863281,
+                        "z": 0.0
+                    },
+                    "id": 17,
+                    "name": "ResetMount",
+                    "triangle_count": 228
+                },
+                {
+                    "bbox": {
+                        "depth": 66.0,
+                        "height": 7.0,
+                        "width": 99.99999237060547,
+                        "x": 197.57708740234375,
+                        "y": 51.69725036621094,
+                        "z": 0.0
+                    },
+                    "id": 21,
+                    "name": "LCD",
+                    "triangle_count": 52
+                },
+                {
+                    "bbox": {
+                        "depth": 117.37973022460938,
+                        "height": 7.0,
+                        "width": 117.37973022460938,
+                        "x": 111.10664367675781,
+                        "y": 36.03821563720703,
+                        "z": 0.0
+                    },
+                    "id": 25,
+                    "name": "LCD",
+                    "triangle_count": 52
+                },
+                {
+                    "bbox": {
+                        "depth": 70.71067810058594,
+                        "height": 1.440000057220459,
+                        "width": 70.71067810058594,
+                        "x": 76.52336120605469,
+                        "y": 200.64334106445313,
+                        "z": 0.0
+                    },
+                    "id": 57,
+                    "name": "Push50",
+                    "triangle_count": 108
+                },
+                {
+                    "bbox": {
+                        "depth": 63.63960647583008,
+                        "height": 1.440000057220459,
+                        "width": 63.639610290527344,
+                        "x": 83.18021392822266,
+                        "y": 138.51943969726563,
+                        "z": 0.0
+                    },
+                    "id": 61,
+                    "name": "Pad45",
+                    "triangle_count": 108
+                },
+                {
+                    "bbox": {
+                        "depth": 39.999996185302734,
+                        "height": 1.440000057220459,
+                        "width": 40.000003814697266,
+                        "x": 99.49868774414063,
+                        "y": 97.76212310791016,
+                        "z": 0.0
+                    },
+                    "id": 49,
+                    "name": "Push40",
+                    "triangle_count": 108
+                },
+                {
+                    "bbox": {
+                        "depth": 98.489990234375,
+                        "height": 14.399999618530273,
+                        "width": 11.999998092651367,
+                        "x": 70.42288208007813,
+                        "y": 128.78077697753906,
+                        "z": 0.0
+                    },
+                    "id": 69,
+                    "name": "Guide",
+                    "triangle_count": 20
+                },
+                {
+                    "bbox": {
+                        "depth": 98.48999786376953,
+                        "height": 14.399999618530273,
+                        "width": 12.000001907348633,
+                        "x": 85.49871826171875,
+                        "y": 54.70233917236328,
+                        "z": 0.0
+                    },
+                    "id": 73,
+                    "name": "Guide",
+                    "triangle_count": 20
+                },
+                {
+                    "bbox": {
+                        "depth": 98.48999786376953,
+                        "height": 14.399999618530273,
+                        "width": 11.999999046325684,
+                        "x": 56.42290115356445,
+                        "y": 131.19998168945313,
+                        "z": 0.0
+                    },
+                    "id": 77,
+                    "name": "Guide",
+                    "triangle_count": 20
+                },
+                {
+                    "bbox": {
+                        "depth": 98.489990234375,
+                        "height": 14.399999618530273,
+                        "width": 12.0,
+                        "x": 42.42292022705078,
+                        "y": 132.06927490234375,
+                        "z": 0.0
+                    },
+                    "id": 81,
+                    "name": "Guide",
+                    "triangle_count": 20
+                },
+                {
+                    "bbox": {
+                        "depth": 35.0,
+                        "height": 1.440000057220459,
+                        "width": 35.0,
+                        "x": 106.0381088256836,
+                        "y": 60.76216125488281,
+                        "z": 0.0
+                    },
+                    "id": 53,
+                    "name": "Pad35",
+                    "triangle_count": 108
+                },
+                {
+                    "bbox": {
+                        "depth": 36.0,
+                        "height": 10.0,
+                        "width": 24.999998092651367,
+                        "x": 58.498741149902344,
+                        "y": 90.78079986572266,
+                        "z": 0.0
+                    },
+                    "id": 37,
+                    "name": "Grip25",
+                    "triangle_count": 48
+                },
+                {
+                    "bbox": {
+                        "depth": 30.0000057220459,
+                        "height": 1.440000057220459,
+                        "width": 30.000001907348633,
+                        "x": 46.23680877685547,
+                        "y": 232.55926513671875,
+                        "z": 0.0
+                    },
+                    "id": 41,
+                    "name": "Push30",
+                    "triangle_count": 108
+                },
+                {
+                    "bbox": {
+                        "depth": 41.01219177246094,
+                        "height": 10.0,
+                        "width": 41.01219177246094,
+                        "x": 170.32452392578125,
+                        "y": 20.302824020385742,
+                        "z": 0.0
+                    },
+                    "id": 33,
+                    "name": "Grip20",
+                    "triangle_count": 48
+                },
+                {
+                    "bbox": {
+                        "depth": 22.000001907348633,
+                        "height": 10.0,
+                        "width": 35.999996185302734,
+                        "x": 107.83492279052734,
+                        "y": 36.762168884277344,
+                        "z": 0.0
+                    },
+                    "id": 29,
+                    "name": "Grip15",
+                    "triangle_count": 48
+                },
+                {
+                    "bbox": {
+                        "depth": 25.0,
+                        "height": 1.440000057220459,
+                        "width": 24.999998092651367,
+                        "x": 269.40521240234375,
+                        "y": 92.69725036621094,
+                        "z": 0.0
+                    },
+                    "id": 45,
+                    "name": "Pad25",
+                    "triangle_count": 108
+                }
+            ],
+            "times": {
+                "conflict_check_time": 56,
+                "detect_overhangs_time": 2,
+                "export_gcode_time": 734,
+                "flush_plan_time": 0,
+                "generate_support_material_time": 6,
+                "infill_generate_time": 136,
+                "infill_time": 170,
+                "ironing_time": 0,
+                "make_perimeters_time": 50,
+                "multifilament_segment_2d_time": 0,
+                "other_slice_time": 3,
+                "prepare_infill_time": 34,
+                "region_split_time": 0,
+                "skirt_brim_time": 4,
+                "slice_layers_time": 20,
+                "sliced_time": 1057,
+                "sliced_time_with_cache": 738,
+                "support_detect_time": 0,
+                "support_interface_time": 0,
+                "support_normal_generate_time": 0,
+                "support_toolpath_time": 0,
+                "support_tree_generate_time": 0,
+                "toolpath_time": 23,
+                "wall_time": 30,
+                "wipe_tower_time": 8
+            },
+            "total_predication": 9394.7275390625,
+            "triangle_count": 1876,
+            "warning_message": ""
+        }
+    ],
+    "sparse_infill_density": 15.0,
+    "times": {
+        "export_3mf_time": 0,
+        "export_slicedata_time": 0,
+        "export_time": 0,
+        "import_time": 15,
+        "load_slicedata_time": 0,
+        "prepare_time": 227
+    },
+    "wall_loops": 2
+}
