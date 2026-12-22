@@ -47,7 +47,8 @@ class Central:
         self.control = "AUTO"
 
     def record(self, message):
-        self.log.append(stamp(self.utc())[11:19] + " " + message)
+        # Display only. Wire messages and the database stay in UTC.
+        self.log.append(datetime.fromtimestamp(self.utc()).strftime("%H:%M:%S ") + message)
 
     def history(self):
         if self.history_version != self.db.total_changes:

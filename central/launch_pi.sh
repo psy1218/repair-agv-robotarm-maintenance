@@ -1,5 +1,6 @@
 #!/bin/bash
 set -eu
+mode="${1:-demo}"
 cd "$(dirname "$0")/.."
 export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
@@ -9,7 +10,7 @@ mkdir -p central/build
 if systemctl --user is-active --quiet repair-lcd; then
     systemctl --user stop repair-lcd
 fi
-systemd-run --user --collect --unit="repair-lcd" --working-directory="$PWD" /bin/bash "$PWD/central/lcd.sh" demo
+systemd-run --user --collect --unit="repair-lcd" --working-directory="$PWD" /bin/bash "$PWD/central/lcd.sh" "$mode"
 sleep 5
 journalctl --user -u repair-lcd --no-pager -n 15 || true
 systemctl --user is-active repair-lcd

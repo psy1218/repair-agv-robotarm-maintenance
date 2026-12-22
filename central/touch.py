@@ -1,5 +1,5 @@
 """LCD presentation. The scheduler is the sole owner of control and task transitions."""
-from datetime import datetime
+from datetime import datetime, timezone
 from html import escape
 from common.constants import TASKS
 from central.dashboard import QtCore, QtGui, QtWidgets as W
@@ -36,6 +36,14 @@ def label(box=False):
 
 def ink(text, color, size=15):
     return f'<span style="color:{color};font-size:{size}px;font-weight:600">{escape(str(text))}</span>'
+
+
+def local(value):
+    """UTC wire time to the same local clock as the header."""
+    if not value:
+        return "—"
+    utc = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    return utc.astimezone().strftime("%m-%d %H:%M:%S")
 
 
 def page(tabs, name):
@@ -173,13 +181,13 @@ class Touch:
             value = f.get("sensor_data", {}).get(m.cfg.get("contamination_key", "contamination"))
             pct = f"{value:.1f}%" if type(value) in (float, int) and 0 <= value <= 100 else "—"
             state = f.get("status", "미수신")
-            received = m.received.get(target, "")[11:19] or "—"
+            received = local(m.received.get(target))[-8:]
             sensor = "미확인" if not live else "유효" if valid else "무효"
             detail = "오염도 " + pct if target == "EQ-02" else "보호 정지"
             widget.setText(f'{ink(target, "#ffffff", 18)} &nbsp; {TASKS[target][1]} &nbsp; '
                            f'{ink("● " + source, GREEN if live else GRAY, 13)}<br>'
                            f'{ink(state, color, 21)} &nbsp; {f.get("error_code","")} &nbsp; {detail}<br>'
-                           f'{ink("센서 " + sensor + "    /    수신 " + received + " UTC", GRAY, 13)}')
+                           f'{ink("센서 " + sensor + "    /    수신 " + received, GRAY, 13)}')
         a = m.agv or {}
         active = m.active
         live = bool(a and m.fresh(a))
@@ -213,6 +221,6 @@ class Touch:
                 shade = GREEN if r["state"] == "COMPLETED" else GOLD if not r["ended"] else RED
                 entries.append(f'{ink(r["state"], shade)} &nbsp; {r["target"]} · {r["code"]} · {r["action"]}'
                                f' &nbsp; {duration} &nbsp; {escape(r["reason"] or "")}<br>'
-                               f'고장 {r["detected"]} &nbsp; 시작 {r["started"] or "—"} &nbsp; 종료 {r["ended"] or "—"}'
+                               f'고장 {local(r["detected"])} &nbsp; 시작 {local(r["started"])} &nbsp; 종료 {local(r["ended"])}'
                                f'<br>{ink("ID " + r["task"], GRAY, 13)}<hr>')
             self.history.setHtml("".join(entries) or "등록된 작업 없음")
