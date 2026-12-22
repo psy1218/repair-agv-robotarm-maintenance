@@ -5,6 +5,7 @@ from uuid import uuid4
 from pathlib import Path
 
 from central.dashboard import Dashboard, QtCore, QtWidgets, Signals, attach_web
+from central.mock_readings import Readings
 from central.scheduler import Central, stamp
 from common.constants import TASKS
 from common.mqtt import PREFIX
@@ -18,6 +19,7 @@ class Demo:
         cfg = json.loads(Path(__file__).with_name("config.example.json").read_text(encoding="utf8"))
         self.model = Central(cfg, self.publish, database)
         self.sequence = 0
+        self.readings = Readings()
         self.devices = {key: Equipment(key, "demo-" + uuid4().hex) for key in TASKS}
         self.reset()
 
@@ -43,8 +45,7 @@ class Demo:
 
     def sample(self, target, retained=False):
         fault = target in self.faults
-        values = ({"trip": fault} if target == "EQ-01" else
-                  {"contamination": 48 if fault else 3})
+        values = self.readings.sample(target, fault)
         frame, event = self.devices[target].sample("FAULT" if fault else "NORMAL",
                                                   self.issue != "invalid", stamp(self.model.utc()), values)
         self.send("repair/equipment/" + target + "/status", frame, retained)

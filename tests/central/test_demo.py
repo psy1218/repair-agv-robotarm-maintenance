@@ -150,6 +150,29 @@ class DemoTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 MockDevices(window, dict(cfg, **change), Mock())
 
+    def test_detail_values(self):
+        touch = self.window.touch
+        self.step(4)
+        self.assertEqual(self.m.stats("EQ-01")["faults"], 0)
+        self.click("E201")
+        self.window.refresh()
+        data = self.m.equipment["EQ-01"]["sensor_data"]
+        self.assertEqual((data["trip"], data["mock_motor_current"]), (1, 0))
+        self.step(12)
+        self.assertGreater(self.m.equipment["EQ-01"]["sensor_data"]["mock_motor_current"], 2)
+        self.assertEqual((self.m.stats("EQ-01")["faults"], self.m.stats("EQ-02")["faults"]), (1, 0))
+        normal, total = touch.uptime["EQ-01"]
+        self.assertTrue(0 < normal < total)
+        self.assertEqual(*touch.uptime["EQ-02"])
+        # Real equipment sends no example values. The page must still draw.
+        self.window.resize(800, 480)
+        self.window.show()
+        for target, values in (("EQ-01", {"trip": 0, "reset": 0, "safe": 1, "healthy": 1}), ("EQ-02", {})):
+            self.m.equipment[target]["sensor_data"] = values
+            touch.open(target)
+            self.app.processEvents()
+            self.window.grab()
+
     def test_alert_and_resume(self):
         touch = self.window.touch
         self.window.show()

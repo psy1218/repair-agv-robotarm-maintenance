@@ -11,6 +11,7 @@ from threading import Thread
 import time
 from uuid import uuid4
 
+from central.mock_readings import Readings
 from central.scheduler import stamp
 from common.constants import TASKS
 from common.mqtt import PREFIX, TOPICS, decode
@@ -29,6 +30,7 @@ class Peer:
         self.publish, self.utc = publish, utc
         self.boot = "mock-" + uuid4().hex[:8]
         self.devices = {key: Equipment(key, "mock-" + uuid4().hex[:8]) for key in TASKS}
+        self.readings = Readings()
         self.faults, self.done = set(), set()
         self.sequence = self.index = 0
         self.command, self.issue, self.area = None, "normal", "HOME"
@@ -75,7 +77,7 @@ class Peer:
     def samples(self):
         for target, device in self.devices.items():
             fault = target in self.faults
-            values = {"trip": fault} if target == "EQ-01" else {"contamination": 48 if fault else 3}
+            values = self.readings.sample(target, fault)
             frame, event = device.sample("FAULT" if fault else "NORMAL", True, stamp(self.utc()), values)
             self.send("repair/equipment/" + target + "/status", frame)
             if event:

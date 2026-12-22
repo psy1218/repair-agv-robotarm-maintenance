@@ -5,6 +5,7 @@ from html import escape
 from math import atan2, degrees, hypot
 
 from common.constants import TASKS
+from central.mock_readings import FIELDS
 from central.dashboard import QtCore, QtGui, QtWidgets as W
 
 Qt = QtCore.Qt
@@ -257,9 +258,9 @@ class Detail(Canvas):
     SIGNALS = (("trip", "고장 입력", "감지", "없음"), ("reset", "리셋 버튼", "눌림", "안 눌림"),
                ("safe", "복구 허가", "허가", "불가"), ("healthy", "회로 상태", "정상", "이상"))
 
-    def __init__(self, model, target, samples):
+    def __init__(self, model, target, samples, uptime):
         super().__init__(model, 280)
-        self.target, self.samples = target, samples
+        self.target, self.samples, self.uptime = target, samples, uptime
 
     def draw(self, w, h):
         s, left = look(self.m, self.target), 250
@@ -270,34 +271,67 @@ class Detail(Canvas):
         else:
             self.badge(left/2, 108, 52, s)
         self.text(16, 178, left-32, 38, s["word"] + ("  " + s["code"] if s["fault"] else ""), 27, s["color"], True, Qt.AlignHCenter)
-        self.text(16, 216, left-32, 22, "필요 작업  " + JOBS[TASKS[self.target][1]], 15, INK, False, Qt.AlignHCenter)
+        self.text(16, 216, left-32, 22, ("필요 작업  " if s["live"] and s["fault"] else "로봇 작업  ") + JOBS[TASKS[self.target][1]], 15, INK, False, Qt.AlignHCenter)
         self.text(16, h-32, left-32, 22, f'센서 {s["sensor"]} · 수신 {s["received"]}', 13, GRAY, False, Qt.AlignHCenter)
         x, wide = left+10, w-left-10
+        self.metrics(x, 0, wide, 56)
+        mock = [field for field in FIELDS[self.target] if s["live"] and type(s["data"].get(field[0])) in (int, float)]
         if self.target == "EQ-01":
-            self.signals(x, 0, wide, 124, s)
-            self.recent(x, 132, wide, h-132)
+            self.signals(x, 62, wide, 92, s)
+            top = 160
+            if mock:
+                for i, field in enumerate(mock):
+                    self.reading(x+i*(wide+6)/2, top, (wide-6)/2, 72, field, s["data"][field[0]])
+                top += 78
+            self.recent(x, top, wide, h-top)
         else:
-            self.trend(x, 0, wide, h//2-4)
-            self.camera(x, h//2+4, wide, h-h//2-4)
+            row, part = (h-68)/2, wide*.62 if mock else wide
+            self.trend(x, 62, part, row)
+            for i, field in enumerate(mock):
+                self.reading(x+part+6, 62+i*(row+6)/2, wide-part-6, (row-6)/2, field, s["data"][field[0]])
+            self.camera(x, 68+row, wide, h-68-row)
+
+    def metrics(self, x, y, w, h):
+        """Computed from received states and recorded tasks, not from example values."""
+        stats, (normal, total) = self.m.stats(self.target), self.uptime
+        items = (("가동률", "—" if total < 1 else f"{100*normal/total:.0f}%"), ("오늘 고장", f'{stats["faults"]}회'),
+                 ("평균 복구", "—" if stats["seconds"] is None else f'{stats["seconds"]}초'))
+        size = (w+6)/3
+        for i, (name, value) in enumerate(items):
+            self.box(x+i*size, y, size-6, h)
+            self.text(x+i*size+12, y, 70, h, name, 13, GRAY)
+            self.text(x+i*size+72, y, size-90, h, value, 22, INK, True, Qt.AlignRight)
+
+    def reading(self, x, y, w, h, field, value):
+        _, name, unit, digits, (low, high) = field
+        self.box(x, y, w, h)
+        self.text(x+12, y+4, w-60, 20, name, 13, GRAY)
+        self.p.setBrush(QtGui.QColor("#4a3a12"))
+        self.p.setPen(QtGui.QPen(QtGui.QColor(GOLD), 1))
+        self.p.drawRoundedRect(QtCore.QRectF(x+w-44, y+6, 34, 17), 4, 4)
+        self.text(x+w-44, y+6, 34, 17, "모의", 11, GOLD, True, Qt.AlignHCenter)
+        inside = low <= value <= high
+        self.text(x+12, y+h-32, w*.5, 28, f"{value:.{digits}f} {unit}", 19, INK if inside else RED, True)
+        self.text(x+w*.45, y+h-30, w*.55-12, 24, f"정상 {low:g}~{high:g}", 12, GRAY, False, Qt.AlignRight)
 
     def signals(self, x, y, w, h, s):
         self.box(x, y, w, h)
-        self.text(x+14, y+6, w-28, 24, "입력 신호", 15, GRAY, True)
+        self.text(x+14, y+4, w-28, 22, "입력 신호", 14, GRAY, True)
         size = (w-20)/4
         for i, (key, name, on, off) in enumerate(self.SIGNALS):
             value = s["data"].get(key) if s["live"] else None
             shown = "—" if value is None else on if value else off
-            self.box(x+14+i*size, y+36, size-8, h-48, "#1b2f49", "#1b2f49")
-            self.text(x+14+i*size, y+40, size-8, 24, name, 13, GRAY, False, Qt.AlignHCenter)
+            self.box(x+14+i*size, y+28, size-8, h-36, "#1b2f49", "#1b2f49")
+            self.text(x+14+i*size, y+31, size-8, 20, name, 13, GRAY, False, Qt.AlignHCenter)
             bad = value is not None and ((key == "trip" and value) or (key in ("safe", "healthy") and not value))
-            self.text(x+14+i*size, y+66, size-8, 34, shown, 20, RED if bad else INK, True, Qt.AlignHCenter)
+            self.text(x+14+i*size, y+51, size-8, 28, shown, 18, RED if bad else INK, True, Qt.AlignHCenter)
 
     def recent(self, x, y, w, h):
         self.box(x, y, w, h)
-        self.text(x+14, y+6, w-28, 24, "최근 작업", 15, GRAY, True)
-        rows = [r for r in self.m.history() if r["target"] == self.target][:max(1, (h-38)//30)]
+        self.text(x+14, y+4, w-28, 22, "최근 작업", 14, GRAY, True)
+        rows = [r for r in self.m.history() if r["target"] == self.target][:max(1, int(h-30)//28)]
         for i, r in enumerate(rows):
-            top = y+34+i*30
+            top = y+28+i*28
             good = r["state"] == "COMPLETED"
             color = GREEN if good else GOLD if not r["ended"] else RED
             self.text(x+14, top, 110, 26, "● " + WORDS.get(r["state"], r["state"]), 15, color, True)
@@ -305,7 +339,7 @@ class Detail(Canvas):
             self.text(x+262, top, 60, 26, "" if r["seconds"] is None else f'{r["seconds"]}초', 14)
             self.text(x+320, top, w-334, 26, korean(r["reason"] or ""), 14, GRAY)
         if not rows:
-            self.text(x+14, y+34, w-28, 26, "아직 작업이 없습니다", 14, GRAY)
+            self.text(x+14, y+28, w-28, 26, "아직 작업이 없습니다", 14, GRAY)
 
     def trend(self, x, y, w, h):
         self.box(x, y, w, h)
@@ -338,9 +372,9 @@ class Detail(Canvas):
         self.text(x+14, y+4, w-28, 24, "검사창 카메라", 15, GRAY, True)
         size = (w-20)/3
         for i, name in enumerate(("실시간", "청소 전", "청소 후")):
-            self.box(x+14+i*size, y+32, size-8, h-42, "#0d192b")
-            self.text(x+14+i*size, y+36, size-8, 24, name, 14, INK, True, Qt.AlignHCenter)
-            self.text(x+14+i*size, y+58, size-8, h-76, "카메라 미연결", 13, GRAY, False, Qt.AlignHCenter)
+            self.box(x+14+i*size, y+28, size-8, h-36, "#0d192b")
+            self.text(x+14+i*size, y+31, size-8, 24, name, 14, INK, True, Qt.AlignHCenter)
+            self.text(x+14+i*size, y+52, size-8, h-64, "카메라 미연결", 13, GRAY, False, Qt.AlignHCenter)
 
 
 class Map(Canvas):
@@ -739,7 +773,7 @@ class Touch:
         row = W.QHBoxLayout()
         row.setSpacing(8)
         main.addLayout(row)
-        self.cards, self.details, self.samples, self.seen = {}, {}, {}, {}
+        self.cards, self.details, self.samples, self.seen, self.uptime = {}, {}, {}, {}, {}
         for target in TASKS:
             card = self.cards[target] = self.paint(EquipmentCard(self.m, target))
             card.clicked.connect(lambda t=target: self.open(t))
@@ -756,7 +790,8 @@ class Touch:
             body = page(tabs, target)
             self.details[target] = body.parentWidget()
             self.samples[target] = deque(maxlen=100)
-            body.addWidget(self.paint(Detail(self.m, target, self.samples[target])), 1)
+            self.uptime[target] = [0, 0]
+            body.addWidget(self.paint(Detail(self.m, target, self.samples[target], self.uptime[target])), 1)
             row = self.rows[target] = W.QHBoxLayout()
             body.addLayout(row)
             back = W.QPushButton("‹  공장 관제")
@@ -823,6 +858,20 @@ class Touch:
         for name, button in self.modes.items():
             button.setChecked(self.m.control == name)
 
+    def collect(self, target, frame):
+        """Trend and uptime since the dashboard started. Gaps without live data are not counted."""
+        old = self.seen.get(target)
+        if not frame or not frame["sensor_valid"] or (old and old[0] == (frame["boot_id"], frame["sequence"])):
+            return
+        at = datetime.strptime(frame["timestamp"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+        self.seen[target] = ((frame["boot_id"], frame["sequence"]), at, frame["status"])
+        if old and 0 < at-old[1] <= self.m.cfg["fresh_sec"]:
+            self.uptime[target][0] += (at-old[1])*(old[2] == "NORMAL")
+            self.uptime[target][1] += at-old[1]
+        value = percent(self.m, target)
+        if value is not None:
+            self.samples[target].append((at, value))
+
     def warning(self):
         """Seen from every tab. Returns text and color, or None when nothing needs attention."""
         m = self.m
@@ -863,13 +912,7 @@ class Touch:
         self.resume.setVisible(m.control == "HOLD" and m.connected)
         self.resume.setEnabled(bool(m.ready() and not m.active))
         for target in TASKS:
-            frame, value = m.equipment.get(target), percent(m, target)
-            if frame and frame["sensor_valid"] and value is not None:
-                key = (frame["boot_id"], frame["sequence"])
-                if self.seen.get(target) != key:
-                    self.seen[target] = key
-                    at = datetime.strptime(frame["timestamp"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-                    self.samples[target].append((at.timestamp(), value))
+            self.collect(target, m.equipment.get(target))
         lines = list(m.log)[-6:][::-1]
         self.log.setText("<br>".join(ink(line[:8], GRAY, 14) + " &nbsp; " + ink(korean(line[9:]), INK, 14)
                                      for line in lines))
