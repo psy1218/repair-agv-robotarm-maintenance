@@ -1,0 +1,1 @@
+equipment_id,boot_id,utc,elapsed_ms,phase,lighting,film_id,spot_x_cm,spot_y_cm,raw_adc,filtered_light,contamination_pct,trip,reset,safe,sensor_valid,status,notes
