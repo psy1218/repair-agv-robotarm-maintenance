@@ -31,7 +31,7 @@ PHRASES = (
     ("fault changed", "고장 정보 변경"), ("Mock task failed", "모의 작업 실패"), ("ACK timeout", "AGV 응답 없음"),
     ("task timeout", "작업 시간 초과"), ("publish failed", "전송 실패"), ("AGV offline", "AGV 연결 끊김"),
     ("AGV reboot", "AGV 재시작"), ("Stale/future", "만료된 메시지"), ("Rejected", "메시지 거부"),
-    ("submitted", "명령 전송"), ("operator", "운영자 정지"), ("shutdown", "관제 종료"),
+    ("fault EQ", "고장 발생 EQ"), ("submitted", "명령 전송"), ("operator", "운영자 정지"), ("shutdown", "관제 종료"),
     ("LWT", "AGV 연결 끊김"), ("ACK", "AGV 명령 수락"), ("VERIFY ", "검증 결과 "), ("RESET ", "버튼 리셋 "),
     ("CLEAN ", "표면 청소 "), ("FORWARD", "전진"), ("BACKWARD", "후진"), ("LEFT", "좌회전"), ("RIGHT", "우회전"))
 COLORS = {"빨강": "#ec545f", "파랑": "#458cff", "보라": "#ab77f5",
@@ -176,28 +176,6 @@ class Canvas(W.QWidget):
     def mouseReleaseEvent(self, event):
         if self.rect().contains(event.pos()):
             self.clicked.emit()
-
-
-class EquipmentCard(Canvas):
-    def __init__(self, model, target):
-        super().__init__(model, 126)
-        self.target = target
-        self.setCursor(Qt.PointingHandCursor)
-
-    def draw(self, w, h):
-        s = look(self.m, self.target)
-        alarm = s["live"] and s["fault"]
-        self.box(0, 0, w, h, "#3a1826" if alarm else BOX, s["color"] if s["live"] else EDGE, 2)
-        self.text(14, 7, 70, 26, self.target, 18, INK, True)
-        self.text(82, 7, w-170, 26, NAMES[self.target], 14, GRAY)
-        self.text(w-82, 7, 70, 26, "상세  ›", 14, BLUE, True, Qt.AlignRight)
-        self.badge(40, 69, 24, s)
-        self.text(78, 40, 190, 38, s["word"], 30, s["color"], True)
-        note = f'{s["code"]} · {JOBS[TASKS[self.target][1]]} 필요' if alarm else "이상 없음" if s["live"] else "실시간 신호 대기"
-        self.text(78, 77, 190, 22, note, 15)
-        self.text(14, h-26, w-120, 20, f'센서 {s["sensor"]}   ·   수신 {s["received"]}', 13, GRAY)
-        if self.target == "EQ-02":
-            self.gauge(w-66, 76, 34, percent(self.m, self.target) if s["live"] else None, s["color"], 18)
 
 
 class AgvPanel(Canvas):
@@ -763,25 +741,10 @@ class Touch:
         plant.addWidget(self.paint(Factory(self.m, self.open)), 1)
         plant.addWidget(self.paint(AgvPanel(self.m, 92)))
 
-        main = page(tabs, "작업 현황")
-        row = W.QHBoxLayout()
-        row.setSpacing(8)
-        main.addLayout(row)
-        self.cards, self.details, self.samples, self.seen, self.uptime = {}, {}, {}, {}, {}
-        for target in TASKS:
-            card = self.cards[target] = self.paint(EquipmentCard(self.m, target))
-            card.clicked.connect(lambda t=target: self.open(t))
-            row.addWidget(card)
-        main.addWidget(self.paint(AgvPanel(self.m, 92)))
-        main.addWidget(self.paint(Kpis(self.m, 48)))
-        self.log = label(True)
-        self.log.setAlignment(Qt.AlignTop)
-        self.log.setMinimumHeight(56)
-        main.addWidget(self.log, 1)
-
+        self.details, self.samples, self.seen, self.uptime = {}, {}, {}, {}
         self.rows = {}
         for target in TASKS:
-            body = page(tabs, target)
+            body = page(tabs, "설비 " + target[-1])
             self.details[target] = body.parentWidget()
             self.samples[target] = deque(maxlen=100)
             self.uptime[target] = [0, 0]
@@ -907,9 +870,6 @@ class Touch:
         self.resume.setEnabled(bool(m.ready() and not m.active))
         for target in TASKS:
             self.collect(target, m.equipment.get(target))
-        lines = list(m.log)[-6:][::-1]
-        self.log.setText("<br>".join(ink(line[:8], GRAY, 14) + " &nbsp; " + ink(korean(line[9:]), INK, 14)
-                                     for line in lines))
         rows = m.history()
         if self.version != m.history_version:
             self.version = m.history_version

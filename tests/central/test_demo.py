@@ -111,18 +111,20 @@ class DemoTest(unittest.TestCase):
         self.assertEqual(self.m.history()[0]["state"], "ABORTED")
         self.assertFalse(self.m.ready())
 
-    def test_card_opens_detail(self):
-        from central.dashboard import QtCore
+    def test_detail_pages(self):
         touch = self.window.touch
         self.window.resize(800, 480)
         self.window.show()
         self.click("E201")
         for target in ("EQ-01", "EQ-02"):
             touch.tabs.setCurrentIndex(0)
-            touch.cards[target].clicked.emit()
+            touch.open(target)
             self.assertIs(touch.tabs.currentWidget(), touch.details[target])
             self.app.processEvents()
         self.step(8)
+        self.assertIn("AGV 명령 수락", self.window.events.toPlainText())
+        self.assertEqual([touch.tabs.tabText(i) for i in range(touch.tabs.count())],
+                         ["공장 관제", "설비 1", "설비 2", "구역 맵", "수동 제어", "작업 이력", "상세 신호", "모의 시험"])
         stats = self.m.stats()
         self.assertEqual((stats["done"], stats["rate"]), (1, 100))
         self.assertGreater(len(touch.samples["EQ-02"]), 1)

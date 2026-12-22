@@ -97,7 +97,8 @@ class Dashboard(QtWidgets.QWidget):
         lines.append("대기    " + " → ".join(t["equipment_id"] for t in m.queue))
         self.summary.setText("\n\n".join(lines))
         self.touch.update(self.transport)
-        log = "\n".join(reversed(m.log))
+        from central.touch import korean
+        log = "\n".join(line[:9] + korean(line[9:]) for line in reversed(m.log))
         if self.events.toPlainText() != log:
             self.events.setPlainText(log)
 
