@@ -1,0 +1,46 @@
+{
+  "execution_mode": "SIMULATION",
+  "mqtt": {
+    "host": "127.0.0.1",
+    "port": 1883,
+    "keepalive_sec": 30
+  },
+  "status_ttl_sec": 0.5,
+  "navigation_timeout_sec": 60,
+  "work_timeout_sec": 30,
+  "verification_timeout_sec": 15,
+  "docking": {
+    "shared_profile": true,
+    "calibrated": false,
+    "settle_time_sec": 1.0,
+    "approach_direction": "FRONT",
+    "target_distance_cm": null,
+    "tolerance": {
+      "longitudinal_cm": null,
+      "lateral_cm": null,
+      "yaw_deg": null
+    }
+  },
+  "equipment": {
+    "EQ-01": {
+      "error_code": "E201",
+      "task": "RESET",
+      "target_height_cm": null,
+      "target_lateral_offset_cm": null,
+      "contact_offset_cm": null
+    },
+    "EQ-02": {
+      "error_code": "E202",
+      "task": "CLEAN",
+      "target_height_cm": null,
+      "target_lateral_offset_cm": null,
+      "contact_offset_cm": null,
+      "window_width_cm": null,
+      "window_height_cm": null
+    }
+  },
+  "arm": {
+    "calibrated": false,
+    "home_pose": null
+  }
+}

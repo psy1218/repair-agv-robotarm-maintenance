@@ -1,0 +1,656 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/equipment_status"
+    },
+    {
+      "$ref": "#/$defs/fault"
+    },
+    {
+      "$ref": "#/$defs/command"
+    },
+    {
+      "$ref": "#/$defs/agv_status"
+    },
+    {
+      "$ref": "#/$defs/result"
+    },
+    {
+      "$ref": "#/$defs/telemetry"
+    },
+    {
+      "$ref": "#/$defs/availability"
+    }
+  ],
+  "$defs": {
+    "equipment_status": {
+      "type": "object",
+      "required": [
+        "timestamp",
+        "execution_mode",
+        "boot_id",
+        "sequence",
+        "equipment_id",
+        "sensor_valid",
+        "sensor_data",
+        "status"
+      ],
+      "properties": {
+        "timestamp": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "execution_mode": {
+          "enum": [
+            "SIMULATION",
+            "REAL"
+          ]
+        },
+        "boot_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "equipment_id": {
+          "enum": [
+            "EQ-01",
+            "EQ-02"
+          ]
+        },
+        "sensor_valid": {
+          "type": "boolean"
+        },
+        "sensor_data": {
+          "type": "object"
+        },
+        "status": {
+          "enum": [
+            "NORMAL",
+            "FAULT"
+          ]
+        },
+        "event_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "error_code": {
+          "enum": [
+            "E201",
+            "E202"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "fault": {
+      "type": "object",
+      "required": [
+        "timestamp",
+        "execution_mode",
+        "boot_id",
+        "sequence",
+        "equipment_id",
+        "sensor_valid",
+        "sensor_data",
+        "event_id",
+        "error_code",
+        "status",
+        "priority"
+      ],
+      "properties": {
+        "timestamp": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "execution_mode": {
+          "enum": [
+            "SIMULATION",
+            "REAL"
+          ]
+        },
+        "boot_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "equipment_id": {
+          "enum": [
+            "EQ-01",
+            "EQ-02"
+          ]
+        },
+        "sensor_valid": {
+          "type": "boolean"
+        },
+        "sensor_data": {
+          "type": "object"
+        },
+        "event_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "error_code": {
+          "enum": [
+            "E201",
+            "E202"
+          ]
+        },
+        "status": {
+          "enum": [
+            "FAULT"
+          ]
+        },
+        "priority": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "auto": {
+      "type": "object",
+      "required": [
+        "agv_id",
+        "task_id",
+        "time",
+        "execution_mode",
+        "is_finish",
+        "equipment_id",
+        "event_id",
+        "error_code",
+        "arg_string",
+        "expires_at",
+        "cmd_string"
+      ],
+      "properties": {
+        "agv_id": {
+          "enum": [
+            "AGV-01"
+          ]
+        },
+        "task_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "time": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "execution_mode": {
+          "enum": [
+            "SIMULATION",
+            "REAL"
+          ]
+        },
+        "is_finish": {
+          "const": false
+        },
+        "equipment_id": {
+          "enum": [
+            "EQ-01",
+            "EQ-02"
+          ]
+        },
+        "event_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "error_code": {
+          "enum": [
+            "E201",
+            "E202"
+          ]
+        },
+        "arg_string": {
+          "enum": [
+            "EQ-01",
+            "EQ-02"
+          ]
+        },
+        "expires_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "cmd_string": {
+          "enum": [
+            "CLEAN",
+            "RESET"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "manual": {
+      "type": "object",
+      "required": [
+        "agv_id",
+        "task_id",
+        "time",
+        "execution_mode",
+        "is_finish",
+        "expires_at",
+        "cmd_string"
+      ],
+      "properties": {
+        "agv_id": {
+          "enum": [
+            "AGV-01"
+          ]
+        },
+        "task_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "time": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "execution_mode": {
+          "enum": [
+            "SIMULATION",
+            "REAL"
+          ]
+        },
+        "is_finish": {
+          "const": false
+        },
+        "expires_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "cmd_string": {
+          "enum": [
+            "FORWARD",
+            "BACKWARD",
+            "LEFT",
+            "RIGHT"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "safety": {
+      "type": "object",
+      "required": [
+        "agv_id",
+        "task_id",
+        "time",
+        "execution_mode",
+        "is_finish",
+        "cmd_string"
+      ],
+      "properties": {
+        "agv_id": {
+          "enum": [
+            "AGV-01"
+          ]
+        },
+        "task_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "time": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "execution_mode": {
+          "enum": [
+            "SIMULATION",
+            "REAL"
+          ]
+        },
+        "is_finish": {
+          "const": false
+        },
+        "cmd_string": {
+          "enum": [
+            "STOP",
+            "ABORT"
+          ]
+        },
+        "expires_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "verification": {
+      "type": "object",
+      "required": [
+        "agv_id",
+        "task_id",
+        "time",
+        "execution_mode",
+        "is_finish",
+        "equipment_id",
+        "event_id",
+        "error_code",
+        "arg_string",
+        "expires_at",
+        "cmd_string",
+        "recovered"
+      ],
+      "properties": {
+        "agv_id": {
+          "enum": [
+            "AGV-01"
+          ]
+        },
+        "task_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "time": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "execution_mode": {
+          "enum": [
+            "SIMULATION",
+            "REAL"
+          ]
+        },
+        "is_finish": {
+          "const": false
+        },
+        "equipment_id": {
+          "enum": [
+            "EQ-01",
+            "EQ-02"
+          ]
+        },
+        "event_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "error_code": {
+          "enum": [
+            "E201",
+            "E202"
+          ]
+        },
+        "arg_string": {
+          "enum": [
+            "EQ-01",
+            "EQ-02"
+          ]
+        },
+        "expires_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "cmd_string": {
+          "enum": [
+            "VERIFY"
+          ]
+        },
+        "recovered": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "command": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/auto"
+        },
+        {
+          "$ref": "#/$defs/manual"
+        },
+        {
+          "$ref": "#/$defs/safety"
+        },
+        {
+          "$ref": "#/$defs/verification"
+        }
+      ]
+    },
+    "agv_status": {
+      "type": "object",
+      "required": [
+        "timestamp",
+        "execution_mode",
+        "boot_id",
+        "sequence",
+        "agv_id",
+        "task_id",
+        "mode",
+        "state",
+        "current_area"
+      ],
+      "properties": {
+        "timestamp": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "execution_mode": {
+          "enum": [
+            "SIMULATION",
+            "REAL"
+          ]
+        },
+        "boot_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "agv_id": {
+          "enum": [
+            "AGV-01"
+          ]
+        },
+        "task_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "enum": [
+            "AUTO",
+            "MANUAL"
+          ]
+        },
+        "state": {
+          "enum": [
+            "IDLE",
+            "DISPATCHED",
+            "NAVIGATING",
+            "DOCKING",
+            "WORK_READY",
+            "REPAIRING",
+            "VERIFYING",
+            "COMPLETED",
+            "FAILED",
+            "ABORTED"
+          ]
+        },
+        "current_area": {
+          "enum": [
+            null,
+            "HOME",
+            "EQ-01",
+            "EQ-02"
+          ]
+        },
+        "ack": {
+          "type": "object",
+          "required": [
+            "task_id",
+            "accepted",
+            "reason"
+          ],
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "accepted": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "result": {
+      "type": "object",
+      "required": [
+        "timestamp",
+        "execution_mode",
+        "agv_id",
+        "task_id",
+        "equipment_id",
+        "error_code",
+        "result",
+        "message"
+      ],
+      "properties": {
+        "timestamp": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "execution_mode": {
+          "enum": [
+            "SIMULATION",
+            "REAL"
+          ]
+        },
+        "agv_id": {
+          "enum": [
+            "AGV-01"
+          ]
+        },
+        "task_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "equipment_id": {
+          "enum": [
+            "EQ-01",
+            "EQ-02"
+          ]
+        },
+        "error_code": {
+          "enum": [
+            "E201",
+            "E202"
+          ]
+        },
+        "result": {
+          "enum": [
+            "SUCCESS",
+            "FAILED",
+            "ABORTED"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "telemetry": {
+      "type": "object",
+      "required": [
+        "timestamp",
+        "execution_mode",
+        "boot_id",
+        "sequence",
+        "agv_id",
+        "sensor_valid",
+        "sensor_data"
+      ],
+      "properties": {
+        "timestamp": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "execution_mode": {
+          "enum": [
+            "SIMULATION",
+            "REAL"
+          ]
+        },
+        "boot_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "agv_id": {
+          "enum": [
+            "AGV-01"
+          ]
+        },
+        "sensor_valid": {
+          "type": "boolean"
+        },
+        "sensor_data": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
+    },
+    "availability": {
+      "type": "object",
+      "required": [
+        "timestamp",
+        "execution_mode",
+        "agv_id",
+        "boot_id",
+        "status"
+      ],
+      "properties": {
+        "timestamp": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "execution_mode": {
+          "enum": [
+            "SIMULATION",
+            "REAL"
+          ]
+        },
+        "agv_id": {
+          "enum": [
+            "AGV-01"
+          ]
+        },
+        "boot_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "enum": [
+            "online",
+            "offline"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

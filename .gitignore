@@ -42,3 +42,15 @@ coverage/
 *.log
 logs/
 recordings/
+
+# RE:PAIR local settings, databases and models
+*.engine
+*.onnx
+*.db
+*.sqlite*
+config.json
+config.local.*
+config.h
+secrets.*
+credentials.*
+.pio/
