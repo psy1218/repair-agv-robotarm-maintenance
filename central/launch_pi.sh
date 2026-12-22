@@ -7,6 +7,10 @@ export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
 bash central/pi_probe.sh
 bash central/pi_check.sh || echo PI_CHECK_FAILED
 mkdir -p central/build
+# Stops the autostarted copy for this session only. It stays enabled for the next login.
+if systemctl --user is-active --quiet repair-central; then
+    systemctl --user stop repair-central
+fi
 if systemctl --user is-active --quiet repair-lcd; then
     systemctl --user stop repair-lcd
 fi

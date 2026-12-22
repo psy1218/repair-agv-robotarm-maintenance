@@ -6,7 +6,7 @@ import sys
 
 FILES = """central/dashboard.py central/touch.py central/demo.py central/mock_peer.py central/main.py
 central/mqtt_client.py central/scheduler.py central/config.example.json central/web/viewer.py
-central/vision/panel.py central/lcd.sh central/launch_pi.sh central/pi_probe.sh central/pi_check.sh
+central/vision/panel.py central/lcd.sh central/launch_pi.sh central/autostart.sh central/pi_probe.sh central/pi_check.sh
 common/mqtt.py common/constants.py common/messages.schema.json common/interfaces.py
 simulator/equipment.py tests/central/mosquitto_check.py tests/central/test_demo.py
 tests/central/test_dashboard.py simulator/agv_simulator.py agv/navigation_adapter.py
