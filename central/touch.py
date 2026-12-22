@@ -356,17 +356,18 @@ class Map(Canvas):
         p.scale(side/986, side/986)
         p.fillRect(0, 0, 986, 986, QtGui.QColor("#dae3eb"))
         p.setBrush(Qt.NoBrush)
-        p.setPen(QtGui.QPen(QtGui.QColor("#101820"), 20))
-        p.drawRect(150, 150, 686, 686)
         for color, data in mapping.items():
             if color in COLORS and data.get("center_mm"):
                 x, y = data["center_mm"]
                 p.fillRect(int(x-75), int(y-75), 150, 150, QtGui.QColor(COLORS[color]))
+        p.setPen(QtGui.QPen(QtGui.QColor("#101820"), 20))
+        for points in [RING]+BRANCHES:
+            p.drawPolyline(QtGui.QPolygonF([QtCore.QPointF(*point) for point in points]))
         p.restore()
         for i, (color, shade) in enumerate(COLORS.items()):
             x, y = 16+(i % 3)*(half-28)/3, h-70+(i//3)*30
             p.fillRect(int(x), int(y+5), 16, 16, QtGui.QColor(shade))
-            self.text(x+22, y, (half-28)/3-24, 26, color + " " + (mapping.get(color, {}).get("area") or "미정"), 13)
+            self.text(x+22, y, (half-28)/3-24, 26, color + " " + (mapping.get(color, {}).get("area") or "통과"), 13)
 
         x0, wide = half+5, w-half-5
         self.box(x0, 0, wide, h)
@@ -395,19 +396,54 @@ class Map(Canvas):
         self.text(x0+14, h-30, wide-28, 20, "AGV가 보고한 구역 기준 · 실시간 좌표 아님", 13, GRAY, False, Qt.AlignHCenter)
 
 
+def trace(path, count):
+    points = [path.pointAtPercent(i/count) for i in range(count+1)]
+    return [(point.x(), point.y()) for point in points]
+
+
+def ring_path():
+    """Main loop in map mm, clockwise from the red zone. Traced from the map picture."""
+    low, high, r = 150, 836, 135
+    path = QtGui.QPainterPath(QtCore.QPointF(low, 682))
+    path.lineTo(low, low+r)
+    path.arcTo(low, low, 2*r, 2*r, 180, -90)
+    path.lineTo(high-r, low)
+    path.arcTo(high-2*r, low, 2*r, 2*r, 90, -90)
+    path.lineTo(high, high-r)
+    path.arcTo(high-2*r, high-2*r, 2*r, 2*r, 0, -90)
+    path.lineTo(low+r, high)
+    path.arcTo(low, high-2*r, 2*r, 2*r, 270, -90)
+    path.closeSubpath()
+    return path
+
+
+def branch_paths():
+    top = QtGui.QPainterPath(QtCore.QPointF(408, 150))
+    top.cubicTo(450, 240, 550, 240, 596, 150)
+    low = QtGui.QPainterPath(QtCore.QPointF(200, 806))
+    low.cubicTo(290, 935, 420, 950, 493, 836)
+    low.cubicTo(560, 700, 690, 720, 786, 794)
+    return top, low
+
+
+RING = trace(ring_path(), 240)
+BRANCHES = [trace(path, 40) for path in branch_paths()]
+UNIT = 98.6
+
+
 class Factory(Canvas):
-    """Isometric plant map. Placement and routes are schematic.
+    """Plant map on the real track shape, seen from the front. Machine placement is schematic.
 
     The AGV is drawn only at a zone it reported. While it travels, the route is animated
     instead of the vehicle. Outlined machines are plans: no state, never counted."""
-    TRACK = (2.3, 7.7)
-    STOPS = {"HOME": (7.7, 7.7), "EQ-01": (2.3, 4.8), "EQ-02": (4.8, 2.3)}
-    CORNERS = {("HOME", "EQ-01"): (2.3, 7.7), ("HOME", "EQ-02"): (7.7, 2.3), ("EQ-01", "EQ-02"): (2.3, 2.3)}
-    PLANS = ((.5, .5, "비전 검사기"), (.3, 7.2, "컨베이어"), (7.2, .3, "부품 공급기"), (8.4, 4.4, "포장기"))
+    PLANS = ((4.25, -1.5, "부품 공급기"), (-2, 7.7, "컨베이어"), (10.5, 7.7, "포장기"))
 
     def __init__(self, model, open_detail):
         super().__init__(model, 200)
         self.open_detail, self.spots = open_detail, {}
+        self.zones = {name: dict(data, at=tuple(v/UNIT for v in data["center_mm"]))
+                      for name, data in model.cfg.get("zones", {}).items() if data.get("center_mm") and name in COLORS}
+        self.stops = {data["area"]: data["at"] for data in self.zones.values() if data.get("area")}
 
     def mouseReleaseEvent(self, event):
         for target, areas in self.spots.items():
@@ -416,22 +452,34 @@ class Factory(Canvas):
                 return
 
     def at(self, x, y, z=0):
-        return QtCore.QPointF(self.cx+(x-y)*self.a, self.top+(x+y)*self.b-z*self.a)
+        k = .74+.026*y
+        return QtCore.QPointF(self.cx+(x-5)*self.a*k, self.top+y*self.b-z*self.a*.8*k)
 
     def shape(self, points, fill=None, edge=None, width=1.0, style=Qt.SolidLine):
         self.p.setBrush(QtGui.QColor(fill) if fill else Qt.NoBrush)
         self.p.setPen(QtGui.QPen(QtGui.QColor(edge), width, style) if edge else Qt.NoPen)
         self.p.drawPolygon(QtGui.QPolygonF([self.at(*point) for point in points]))
 
+    def line(self, points, color, width, dash=None):
+        pen = QtGui.QPen(QtGui.QColor(color), width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+        if dash is not None:
+            pen.setStyle(Qt.CustomDashLine)
+            pen.setDashPattern([2.5, 2.5])
+            pen.setDashOffset(dash)
+        self.p.setBrush(Qt.NoBrush)
+        self.p.setPen(pen)
+        self.p.drawPolyline(QtGui.QPolygonF([self.at(x/UNIT, y/UNIT) for x, y in points]))
+
     def block(self, x, y, dx, dy, z, base, color, ghost=False):
-        """Visible faces of a box: toward +y, toward +x, and the top."""
+        """Visible faces of a box: the side toward the middle, the top and the front."""
         x2, y2, z2 = x+dx, y+dy, base+z
-        faces = (((x, y2, base), (x2, y2, base), (x2, y2, z2), (x, y2, z2)),
-                 ((x2, y, base), (x2, y2, base), (x2, y2, z2), (x2, y, z2)),
-                 ((x, y, z2), (x2, y, z2), (x2, y2, z2), (x, y2, z2)))
-        for face, shade in zip(faces, (150, 190, 100)):
+        inner = x2 if x+dx/2 < 5 else x
+        faces = (((inner, y, base), (inner, y2, base), (inner, y2, z2), (inner, y, z2)),
+                 ((x, y, z2), (x2, y, z2), (x2, y2, z2), (x, y2, z2)),
+                 ((x, y2, base), (x2, y2, base), (x2, y2, z2), (x, y2, z2)))
+        for face, shade in zip(faces, (190, 100, 145)):
             if ghost:
-                self.shape(face, "#12203a", "#58708f", 1.2, Qt.DashLine)
+                self.shape(face, "#12203a", "#6b84a6", 1.2, Qt.DashLine)
             else:
                 self.shape(face, QtGui.QColor(color).darker(shade).name(), "#0a1322", 1)
 
@@ -446,136 +494,131 @@ class Factory(Canvas):
         self.p.setBrush(QtGui.QBrush(shade))
         self.p.drawEllipse(point, radius, radius*.75)
 
+    def place(self, target):
+        """Beside its zone, outside the map edge it is nearest to."""
+        x, y = self.stops[target]
+        gaps = {"left": x, "right": 10-x, "top": y, "bottom": 10-y}
+        edge = min(gaps, key=gaps.get)
+        row = max(y-.9, 3.7)  # clear of the status cards
+        return {"left": (-1.95, row), "right": (10.25, row), "top": (x-.85, -1.95), "bottom": (x-.85, 10.2)}[edge]
+
     def machine(self, target, s, pulse):
-        color = s["color"]
+        color, (x, y) = s["color"], self.place(target)
         alarm = s["live"] and s["fault"]
-        if target == "EQ-01":
-            x, y, dx, dy = .3, 3.8, 1.3, 2
-        else:
-            x, y, dx, dy = 3.8, .3, 2, 1.3
-        self.glow(self.at(x+dx/2, y+dy/2), self.a*2.7, color, (90+110*pulse) if alarm else 70)
-        self.block(x, y, dx, dy, .35, 0, "#50688a")
-        self.block(x+.1, y+.1, dx-.2, dy-.2, 1.25, .35, "#8ea6c6")
+        self.glow(self.at(x+.85, y+1), self.a*2, color, (90+110*pulse) if alarm else 70)
+        self.block(x, y, 1.7, 1.8, .3, 0, "#50688a")
+        self.block(x+.1, y+.1, 1.5, 1.6, 1.45, .3, "#9db4d2")
+        f = y+1.7
         if target == "EQ-01":  # operator panel with the reset button
-            f = x+dx-.1
-            self.shape(((f, y+.4, .7), (f, y+1.6, .7), (f, y+1.6, 1.4), (f, y+.4, 1.4)), "#16263f", "#c9d8ec", 1)
+            self.shape(((x+.35, f, .6), (x+1.35, f, .6), (x+1.35, f, 1.5), (x+.35, f, 1.5)), "#16263f", "#dbe6f5", 1)
             self.p.setPen(QtGui.QPen(QtGui.QColor("#ffffff"), 1))
             self.p.setBrush(QtGui.QColor("#ff4f5e"))
-            self.p.drawEllipse(self.at(f, y+1, 1.05), self.a*.2, self.a*.24)
+            self.p.drawEllipse(self.at(x+.85, f, 1.05), self.a*.2, self.a*.2)
         else:  # inspection window
-            f = y+dy-.1
-            self.shape(((x+.35, f, .65), (x+1.65, f, .65), (x+1.65, f, 1.45), (x+.35, f, 1.45)), "#a9e2ff", "#eef7ff", 1.5)
+            self.shape(((x+.25, f, .5), (x+1.45, f, .5), (x+1.45, f, 1.55), (x+.25, f, 1.55)), "#a9e2ff", "#eef7ff", 1.5)
             if alarm:
                 self.p.setPen(Qt.NoPen)
                 self.p.setBrush(QtGui.QColor("#5a4630"))
-                for sx, z, r in ((.75, 1.1, .2), (1.15, .95, .14), (1.35, 1.2, .1)):
+                for sx, z, r in ((.65, 1.15, .17), (1.05, .9, .13), (1.2, 1.25, .08)):
                     self.p.drawEllipse(self.at(x+sx, f, z), self.a*r, self.a*r)
-        lamp = self.at(x+.4, y+.4, 2.25)
+        foot, lamp = self.at(x+.85, y+.5, 1.75), self.at(x+.85, y+.5, 2.3)
         self.p.setPen(QtGui.QPen(QtGui.QColor("#c9d8ec"), 2))
-        self.p.drawLine(self.at(x+.4, y+.4, 1.6), lamp)
-        self.glow(lamp, self.a*.95, color, (120+130*pulse) if alarm else 130)
+        self.p.drawLine(foot, lamp)
+        self.glow(lamp, self.a*.7, color, (120+130*pulse) if alarm else 130)
         self.p.setBrush(QtGui.QColor(color))
         self.p.setPen(QtGui.QPen(QtGui.QColor("#ffffff"), 1))
-        self.p.drawEllipse(lamp, self.a*.2, self.a*.2)
-        return QtCore.QRectF(self.at(x, y+dy).x(), lamp.y()-6, (dx+dy)*self.a, self.at(x+dx, y+dy).y()-lamp.y()+6)
+        self.p.drawEllipse(lamp, self.a*.15, self.a*.15)
+        return QtCore.QRectF(self.at(x, y+1.8), self.at(x+1.7, y+1.8)).adjusted(0, lamp.y()-self.at(x, y+1.8).y()-5, 0, 0)
 
     def vehicle(self, x, y):
-        self.glow(self.at(x, y), self.a*2, BLUE, 130)
-        self.block(x-.55, y-.55, 1.1, 1.1, .16, .02, "#0f1a2b")
-        self.block(x-.5, y-.5, 1, 1, .34, .18, "#3f8cff")
-        # The arm folds sideways on screen so that it reads as an arm. It is not a live pose.
-        joints = [self.at(x+d, y-d, z) for d, z in ((-.15, .5), (-.25, 1.15), (.3, 1.6), (.62, 1.05))]
+        side = -1 if x < 5 else 1
+        self.glow(self.at(x, y), self.a*1.5, BLUE, 170)
+        self.block(x-.6, y-.6, 1.2, 1.2, .16, .02, "#0f1a2b")
+        self.block(x-.55, y-.55, 1.1, 1.1, .36, .18, "#3f8cff")
+        # The arm folds toward the machine so that it reads as an arm. It is not a live pose.
+        joints = [self.at(x+side*d, y, z) for d, z in ((-.15, .5), (-.3, 1.25), (.35, 1.65), (.75, 1.1))]
         self.p.setBrush(Qt.NoBrush)
-        self.p.setPen(QtGui.QPen(QtGui.QColor("#ffb23e"), max(3, self.a*.17), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        self.p.setPen(QtGui.QPen(QtGui.QColor("#ff9d1c"), 4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         self.p.drawPolyline(QtGui.QPolygonF(joints))
         self.p.setPen(Qt.NoPen)
-        self.p.setBrush(QtGui.QColor("#fff2d6"))
+        self.p.setBrush(QtGui.QColor("#7a3d00"))
         for joint in joints[1:]:
             self.p.drawEllipse(joint, 2.4, 2.4)
 
     def route(self, start, goal):
-        pair = (start, goal) if (start, goal) in self.CORNERS else (goal, start)
-        points = QtGui.QPolygonF([self.at(*self.STOPS[start]), self.at(*self.CORNERS[pair]), self.at(*self.STOPS[goal])])
-        self.p.setBrush(Qt.NoBrush)
-        self.p.setPen(QtGui.QPen(QtGui.QColor("#1c59ab"), self.a*.42, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        self.p.drawPolyline(points)
-        pen = QtGui.QPen(QtGui.QColor("#a5d3ff"), 3, Qt.CustomDashLine)
-        pen.setDashPattern([3, 3])
-        pen.setDashOffset(-self.m.utc()*5 % 6)
-        self.p.setPen(pen)
-        self.p.drawPolyline(points)
+        """Clockwise along the main loop, never through the branches."""
+        def nearest(key):
+            x, y = (v*UNIT for v in self.stops[key])
+            return min(range(len(RING)-1), key=lambda i: hypot(RING[i][0]-x, RING[i][1]-y))
+        first, last = nearest(start), nearest(goal)
+        points = RING[first:last+1] if first <= last else RING[first:]+RING[1:last+1]
+        self.line(points, "#1a66d6", self.a*.3)
+        self.line(points, "#e3f1ff", 3, -self.m.utc()*5 % 5)
 
     def callout(self, x, y, w, target, s):
         alarm = s["live"] and s["fault"]
-        self.box(x, y, w, 60, "#3a1826" if alarm else BOX, s["color"] if s["live"] else EDGE, 2)
-        self.text(x+10, y+4, 56, 22, target, 15, INK, True)
-        self.text(x+66, y+4, w-76, 22, NAMES[target], 12, GRAY)
-        self.badge(x+22, y+41, 11, s)
-        self.text(x+40, y+27, 84, 28, s["word"], 19, s["color"], True)
+        self.box(x, y, w, 50, "#3a1826" if alarm else BOX, s["color"] if s["live"] else EDGE, 2)
+        self.text(x+10, y+3, 60, 22, target, 15, INK, True)
         value = percent(self.m, target) if target == "EQ-02" and s["live"] else None
-        extra = f"오염 {value:.0f}%" if value is not None else s["code"] if alarm else ""
-        self.text(x+w-84, y+27, 74, 28, extra, 14, INK, True, Qt.AlignRight)
-        return QtCore.QRectF(x, y, w, 60)
+        extra = f"오염 {value:.0f}%" if value is not None else s["code"]
+        self.text(x+w-80, y+3, 70, 22, extra, 13, INK, True, Qt.AlignRight)
+        self.badge(x+21, y+35, 10, s)
+        self.text(x+37, y+22, w-44, 26, s["word"], 18, s["color"], True)
+        return QtCore.QRectF(x, y, w, 50)
 
     def draw(self, w, h):
         m = self.m
-        side = 178
+        side = 150
         wide = w-side-8
         self.box(0, 0, wide, h, "#0d1829")
-        self.b = (h-60)/20
-        self.a = min(self.b*2.15, (wide-24)/20)
-        self.cx, self.top = wide/2, 48
+        self.cx, self.top = wide/2, 46
+        self.b = (h-self.top-20)/10.4
+        self.a = (wide-16)/15
         pulse = abs(m.utc()*1.2 % 2-1)
 
-        self.shape(((0, 0), (10, 0), (10, 10), (0, 10)), "#1a2b45", "#46618a", 1.5)
-        for i in range(1, 10):
-            self.p.setPen(QtGui.QPen(QtGui.QColor("#243956"), 1))
-            self.p.drawLine(self.at(i, 0), self.at(i, 10))
-            self.p.drawLine(self.at(0, i), self.at(10, i))
-        near, far = self.TRACK
-        ring = ((near, near), (far, near), (far, far), (near, far))
-        self.p.setBrush(Qt.NoBrush)
-        self.p.setPen(QtGui.QPen(QtGui.QColor("#05090f"), self.a*.42, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        self.p.drawPolygon(QtGui.QPolygonF([self.at(*point) for point in ring]))
-
+        self.shape(((-2.4, -2), (12.4, -2), (12.4, 10.4), (-2.4, 10.4)), "#17263e", "#34507a", 1.5)
+        self.shape(((0, 0), (10, 0), (10, 10), (0, 10)), "#cdd8e5", "#eef5ff", 1.5)
         a, task = m.agv or {}, m.active
         live = bool(a and m.connected and m.fresh(a))
         area, goal = a.get("current_area") if live else None, task["equipment_id"] if task else None
-        if area and goal and area != goal:
+        for name, zone in self.zones.items():
+            x, y = zone["at"]
+            chosen = zone.get("area") and zone["area"] in (area, goal)
+            self.shape(((x-.76, y-.76), (x+.76, y-.76), (x+.76, y+.76), (x-.76, y+.76)), COLORS[name],
+                       "#ffffff" if chosen else None, 3)
+        for branch in BRANCHES:
+            self.line(branch, "#151b24", self.a*.17)
+        self.line(RING, "#0b0f15", self.a*.2)
+        if area in self.stops and goal in self.stops and area != goal:
             self.route(area, goal)
-        for key, (x, y) in self.STOPS.items():
-            chosen = key in (area, goal)
-            self.shape(((x-.6, y-.6), (x+.6, y-.6), (x+.6, y+.6), (x-.6, y+.6)),
-                       "#1b4f94" if chosen else "#2b3f5e", BLUE if chosen else "#6985ab", 2)
-
-        for x, y, name in sorted(self.PLANS, key=lambda plan: plan[0]+plan[1]):
-            self.block(x, y, 1.3, 1.3, .9, 0, BOX, True)
-        looks = {target: look(m, target) for target in TASKS}
-        cards = {"EQ-01": (8, 8), "EQ-02": (wide-184, 8)}
-        for target, s in looks.items():
-            body = self.machine(target, s, pulse)
-            x, y = cards[target]
-            end = QtCore.QPointF(body.center().x(), body.top()+4)
-            self.p.setPen(QtGui.QPen(QtGui.QColor(s["color"]), 1.5))
-            self.p.drawLine(QtCore.QPointF(x+88, y+58), end)
-            self.spots[target] = (self.callout(x, y, 176, target, s), body)
         for x, y, name in self.PLANS:
-            spot = self.at(x+.65, y+.65, .9)
-            self.text(spot.x()-45, spot.y()-9, 90, 18, name, 11, "#b4c4da", True, Qt.AlignHCenter)
-        home = self.at(*self.STOPS["HOME"])
-        if area:
-            self.vehicle(*self.STOPS[area])
-            spot = self.at(*self.STOPS[area])
-            self.text(spot.x()-45, spot.y()+self.b*1.1, 90, 18, "AGV-01", 13, "#ffffff", True, Qt.AlignHCenter)
-        if area != "HOME":
-            self.text(home.x()-45, home.y()-9, 90, 18, "HOME", 12, INK, True, Qt.AlignHCenter)
+            self.block(x, y, 1.5, 1.3, .65, 0, BOX, True)
+            spot = self.at(x+.75, y+1.3, .33)
+            self.text(spot.x()-45, spot.y()-9, 90, 18, name, 11, "#c3d2e6", True, Qt.AlignHCenter)
+        cards = {"EQ-01": 8, "EQ-02": wide-146}
+        for target in TASKS:
+            s = look(m, target)
+            areas = [self.callout(cards[target], 8, 138, target, s)]
+            if target in self.stops:
+                body = self.machine(target, s, pulse)
+                self.p.setPen(QtGui.QPen(QtGui.QColor(s["color"]), 1.5))
+                self.p.drawLine(QtCore.QPointF(body.center().x(), 58), QtCore.QPointF(body.center().x(), body.top()+2))
+                areas.append(body)
+            self.spots[target] = areas
+        for key, (x, y) in self.stops.items():
+            inward = 1 if x < 5 else -1
+            spot = self.at(x+inward*1.05, y)
+            name = key if key != area else "AGV-01"
+            self.text(spot.x() if inward > 0 else spot.x()-80, spot.y()-10, 80, 20, name, 13, "#14233a", True,
+                      Qt.AlignLeft if inward > 0 else Qt.AlignRight)
+        if area in self.stops:
+            self.vehicle(*self.stops[area])
         self.p.setBrush(Qt.NoBrush)
         self.p.setPen(QtGui.QPen(QtGui.QColor("#7f97b8"), 1.2, Qt.DashLine))
-        self.p.drawRect(QtCore.QRectF(11, h-35, 15, 10))
-        self.text(32, h-38, 150, 16, "확장 예정 (미연동)", 11, GRAY)
-        self.text(10, h-21, 170, 16, "배치와 경로는 개략도", 11, GRAY)
+        self.p.drawRect(QtCore.QRectF(11, h-13, 15, 8))
+        self.text(32, h-18, 330, 17, "확장 예정 (미연동)   ·   설비 배치와 경로는 개략도", 11, GRAY)
         if not area:
-            self.text(wide-150, h-23, 140, 18, "AGV 구역 사이" if live else "AGV 신호 대기", 12, GOLD, True, Qt.AlignRight)
+            self.text(wide-150, h-19, 140, 18, "AGV 구역 사이" if live else "AGV 신호 대기", 12, GOLD, True, Qt.AlignRight)
 
         stats = m.stats()
         items = (("오늘 완료", f'{stats["done"]}건'), ("성공률", "—" if stats["rate"] is None else f'{stats["rate"]}%'),
@@ -583,8 +626,8 @@ class Factory(Canvas):
         tall = (h+6)/4
         for i, (name, value) in enumerate(items):
             self.box(wide+8, i*tall, side, tall-6)
-            self.text(wide+20, i*tall, 80, tall-6, name, 13, GRAY)
-            self.text(wide+90, i*tall, side-94, tall-6, value, 24, INK, True, Qt.AlignRight)
+            self.text(wide+18, i*tall, 66, tall-6, name, 13, GRAY)
+            self.text(wide+76, i*tall, side-78, tall-6, value, 22, INK, True, Qt.AlignRight)
 
 
 class Pad(Canvas):

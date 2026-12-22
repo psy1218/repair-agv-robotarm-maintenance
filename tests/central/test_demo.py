@@ -201,7 +201,7 @@ class DemoTest(unittest.TestCase):
             for area in areas:
                 self.assertIs(tap(area.center().x(), area.center().y()), touch.details[target])
         for x, y, _ in plant.PLANS:
-            spot = plant.at(x+.65, y+1.2, .3)
+            spot = plant.at(x+.75, y+1.3, .4)
             self.assertEqual(touch.tabs.indexOf(tap(spot.x(), spot.y())), 0)
 
     def test_pad_geometry(self):
