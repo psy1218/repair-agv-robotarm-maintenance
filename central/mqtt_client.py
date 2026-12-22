@@ -1,3 +1,4 @@
+import os
 from common.mqtt import TOPICS
 
 
@@ -29,6 +30,12 @@ class Broker:
         self.signals.link.emit(mid == self.mid and granted == expected)
 
     def start(self, cfg):
+        if cfg.get("ca_file"):
+            self.client.tls_set(ca_certs=cfg["ca_file"])
+        if cfg.get("username"):
+            if cfg["host"] not in ("localhost", "127.0.0.1", "::1") and not cfg.get("ca_file"):
+                raise ValueError("Remote credentials require TLS")
+            self.client.username_pw_set(cfg["username"], os.environ["REPAIR_MQTT_PASSWORD"])
         self.client.connect_async(cfg["host"], cfg["port"], 15)
         self.client.loop_start()
 

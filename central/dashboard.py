@@ -1,10 +1,25 @@
+import sys
 try:
-    from PySide6 import QtCore, QtWidgets
+    from PySide2 import QtCore, QtWidgets, QtGui
 except ImportError:
-    from PySide2 import QtCore, QtWidgets
+    from PySide6 import QtCore, QtWidgets, QtGui
 
 from common.constants import TASKS
 from common.mqtt import PREFIX
+
+
+def attach_web(window, source, port):
+    if not port:
+        return None
+    from central.web.viewer import Viewer
+    try:
+        viewer = Viewer(window.model, source, port)
+    except (OSError, OverflowError) as exc:
+        window.model.record("웹 조회 시작 실패 " + str(exc))
+        return None
+    window.timer.timeout.connect(lambda: viewer.update(window.model))
+    window.model.record(f"읽기 전용 http://127.0.0.1:{viewer.server_port}/")
+    return viewer
 
 
 class Signals(QtCore.QObject):
@@ -15,32 +30,22 @@ class Signals(QtCore.QObject):
 class Dashboard(QtWidgets.QWidget):
     def __init__(self, model, signals):
         super().__init__()
+        from central.touch import Touch
+        if sys.platform == "win32":
+            QtGui.QFontDatabase.addApplicationFont("C:/Windows/Fonts/malgun.ttf")
+            self.setFont(QtGui.QFont("Malgun Gothic"))
+        else:
+            self.setFont(QtGui.QFont("Noto Sans CJK KR"))
         self.model = model
         self.moving = None
+        self.transport = "MQTT"
         self.setWindowTitle("RE:PAIR   /   SIMULATION")
         self.resize(800, 540)
         layout = QtWidgets.QVBoxLayout(self)
         self.summary = QtWidgets.QLabel()
         self.summary.setTextFormat(QtCore.Qt.PlainText)
         self.summary.setWordWrap(True)
-        layout.addWidget(self.summary)
-        for names in (("AUTO", "MANUAL", "STOP"), ("FORWARD", "BACKWARD", "LEFT", "RIGHT")):
-            row = QtWidgets.QHBoxLayout()
-            layout.addLayout(row)
-            for name in names:
-                button = QtWidgets.QPushButton(name)
-                row.addWidget(button)
-                if name == "STOP":
-                    button.setStyleSheet("background:#ab2335;color:white;font-weight:bold;padding:10px")
-                    button.pressed.connect(model.stop)
-                elif name in ("AUTO", "MANUAL"):
-                    button.clicked.connect(lambda checked=False, n=name: model.select(n))
-                else:
-                    button.pressed.connect(lambda n=name: self.press_move(n))
-                    button.released.connect(lambda n=name: self.release_move(n))
-        self.events = QtWidgets.QPlainTextEdit()
-        self.events.setReadOnly(True)
-        layout.addWidget(self.events)
+        self.touch = Touch(self, layout)
         signals.link.connect(self.link)
         signals.message.connect(self.message)
         self.timer = QtCore.QTimer(self)
@@ -72,7 +77,7 @@ class Dashboard(QtWidgets.QWidget):
         a = m.agv or m.retained.get(PREFIX + "status", {})
         availability = m.retained.get(PREFIX + "availability", {}).get("status", "-")
         lines = [
-            "MQTT {}    AGV {}    중앙 제어 {}".format(
+            "{} {}    AGV {}    중앙 제어 {}".format(self.transport,
                 "연결" if m.connected else "끊김", m.boot or "실시간 연결 대기 (retain {})".format(availability),
                 m.control),
             "AGV-01    {}    {}    {}    {}".format(
@@ -81,12 +86,17 @@ class Dashboard(QtWidgets.QWidget):
         ]
         for target in TASKS:
             frame = m.equipment.get(target) or m.retained.get("repair/equipment/" + target + "/status", {})
-            lines.append("{}    {}    유효 {}    {}    수신 {}".format(
-                target, frame.get("status", "-"), frame.get("sensor_valid", "-"),
+            lines.append("{}    {}    {}    유효 {}    {}    수신 {}".format(
+                target, m.sensor_source(target), frame.get("status", "-"), frame.get("sensor_valid", "-"),
                 str(frame.get("sensor_data", {}))[:100], m.received.get(target, "실시간 수신 대기")))
-        lines.append("작업    " + (m.active["equipment_id"] + " " + m.stage if m.active else "-"))
+        task = "VERIFY 발행 · AGV IDLE 대기" if m.wait_idle_until is not None else "-"
+        if m.active:
+            task = "{} {} {} {}".format(m.active["equipment_id"], m.active["task_id"][:8],
+                                        m.stage, "ACK 확인" if m.acked else "ACK 대기")
+        lines.append("작업    " + task)
         lines.append("대기    " + " → ".join(t["equipment_id"] for t in m.queue))
         self.summary.setText("\n\n".join(lines))
+        self.touch.update(self.transport)
         log = "\n".join(reversed(m.log))
         if self.events.toPlainText() != log:
             self.events.setPlainText(log)

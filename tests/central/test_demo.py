@@ -1,0 +1,135 @@
+import importlib.util
+import json
+import os
+import unittest
+from http.client import HTTPConnection
+
+from simulator.agv_simulator import Clock
+
+
+@unittest.skipUnless(any(importlib.util.find_spec(p) for p in ("PySide6", "PySide2")), "Qt required")
+class DemoTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+        from central.dashboard import QtWidgets
+        cls.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+    def setUp(self):
+        from central.demo import Demo, DemoWindow, QtWidgets
+        self.demo = Demo()
+        self.m = self.demo.model
+        self.addCleanup(self.m.db.close)
+        self.clock = Clock()
+        start = self.m.utc()
+        self.m.clock = self.clock
+        self.m.utc = lambda: start + self.clock()
+        self.window = DemoWindow(self.demo)
+        self.addCleanup(self.window.close)
+        self.window.timer.stop()
+        self.window.pulse.stop()
+        self.buttons = {b.text(): b for b in self.window.findChildren(QtWidgets.QPushButton)}
+
+    def click(self, key):
+        self.buttons[key].click()
+        self.window.refresh()
+
+    def step(self, n=1):
+        for _ in range(n):
+            self.clock.advance(1.2)
+            self.demo.step()
+            self.window.refresh()
+
+    def test_auto(self):
+        self.click("동시 고장")
+        self.assertEqual(self.m.active["equipment_id"], "EQ-01")
+        self.assertEqual(self.m.queue[0]["equipment_id"], "EQ-02")
+        self.step(6)
+        self.assertIn("VERIFYING", self.window.summary.text())
+        self.step()
+        self.assertIn("IDLE 대기", self.window.summary.text())
+        self.step(9)
+        self.assertEqual(self.m.db.execute("SELECT COUNT(*) FROM events WHERE state='COMPLETED'").fetchone()[0], 2)
+        self.assertTrue(self.m.ready())
+
+    def test_failures(self):
+        self.click("ACK 누락")
+        self.step(5)
+        self.assertEqual(self.m.control, "HOLD")
+        self.click("복구 실패")
+        self.step(16)
+        self.assertTrue(any("VERIFY submitted" in line for line in self.m.log))
+        self.assertEqual(self.m.db.execute("SELECT COUNT(*) FROM events WHERE state='FAILED'").fetchone()[0], 2)
+        self.click("연결 끊기")
+        self.assertFalse(self.m.connected)
+        self.click("초기화")
+        self.assertTrue(self.m.ready())
+
+    def test_sources(self):
+        self.click("RETAIN")
+        self.assertEqual(self.m.sensor_source("EQ-02"), "RETAIN")
+        self.assertFalse(self.m.active)
+        self.click("센서 무효")
+        self.assertFalse(self.m.equipment["EQ-02"]["sensor_valid"])
+        self.click("상태 만료")
+        self.step(10)
+        self.assertIn("STALE", self.window.summary.text())
+
+    def test_controls(self):
+        self.click("MANUAL")
+        for direction in ("FORWARD", "BACKWARD", "LEFT", "RIGHT"):
+            self.click(direction)
+            self.assertIn(direction + " submitted", self.m.log[-2])
+            self.assertIn("STOP submitted", self.m.log[-1])
+            self.step()
+        self.click("AUTO")
+        self.assertEqual(self.m.control, "AUTO")
+        for key in ("E201", "E202"):
+            self.click(key)
+            self.assertTrue(self.m.active)
+            self.click("STOP")
+            self.assertEqual(self.m.control, "HOLD")
+            self.assertFalse(self.m.active)
+
+    def test_touch_and_history(self):
+        self.window.resize(800, 480)
+        self.window.show()
+        self.app.processEvents()
+        self.assertLessEqual(self.window.minimumSizeHint().height(), 480)
+        self.assertGreaterEqual(self.buttons["STOP"].height(), 44)
+        self.click("작업 실패")
+        self.step(6)
+        row = self.m.history()[0]
+        self.assertEqual((row["action"], row["state"], row["reason"]),
+                         ("CLEAN", "FAILED", "Mock task failed"))
+        self.assertGreater(row["seconds"], 0)
+        self.assertIn(row["task"], self.window.touch.history.toPlainText())
+        self.click("E201")
+        self.click("AGV 단절")
+        self.assertEqual(self.m.history()[0]["state"], "ABORTED")
+        self.assertFalse(self.m.ready())
+
+    def test_read_only(self):
+        from central.web.viewer import Viewer
+        server = Viewer(self.m, "PC MOCK", 0)
+        self.addCleanup(server.close)
+        conn = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+        self.addCleanup(conn.close)
+
+        def request(path, code=200, method="GET"):
+            conn.request(method, path)
+            response = conn.getresponse()
+            self.assertEqual(response.status, code)
+            return response.read().decode()
+
+        self.assertIn("PC MOCK", request("/"))
+        self.click("E202")
+        self.step(2)
+        self.m.equipment["EQ-02"]["sensor_data"] = {"text": "<script>alert(1)</script>"}
+        server.update(self.m)
+        data = json.loads(request("/status.json"))
+        self.assertEqual(data["stage"], "NAVIGATING")
+        self.assertEqual(data["equipment"]["EQ-02"]["status"], "FAULT")
+        self.assertNotIn("<script>", request("/"))
+        request("/config.json", 404)
+        request("/status.json", 501, "POST")

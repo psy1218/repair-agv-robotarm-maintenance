@@ -4,7 +4,33 @@
 
 [Raspberry Pi 5 배포 및 현장 검증](PI5.md)
 
-## Windows PC 실행
+[PC 연동 검토, Agent 04 변경 요청 및 시연 준비](INTEGRATION_REVIEW.md)
+
+[E202 영상 오염 판정 및 Camera Module 3 시험 절차](vision/README.md) · PC에서는 OpenCV 설치 후 `central/.venv/Scripts/python.exe -B -m central.demo --vision mock`으로 시연한다. 영상 표시는 설비 상태 및 작업 판정과 분리되어 있다.
+
+## PC 단독 시연
+
+기존 가상환경에서 저장소 루트 기준으로 실행한다. 새 PC는 아래 가상환경 설치 2줄을 먼저 실행한다.
+
+```powershell
+central/.venv/Scripts/python.exe -B -m central.demo
+```
+
+브라우저에서 [관제 화면](http://127.0.0.1:8765/) 또는 [상태 JSON](http://127.0.0.1:8765/status.json)을 연다. HTTP는 같은 PC의 읽기 전용 조회만 제공한다. 웹 포트가 사용 중이면 `--web 8766`으로 바꾸거나 `--web 0`으로 끈다. 창을 닫으면 웹도 종료된다. 포트 오류는 Qt 로그에서 확인한다.
+
+| 순서 | 시연 조작 | 확인할 내용 |
+|---|---|---|
+| 1 | E202 또는 E201 | ACK → 주행 → 도킹 → 작업 허가 → 수리 → 센서 검증 → IDLE |
+| 2 | 동시 고장 | E201 먼저 배정, EQ-02 대기 후 자동 진행. 약 20초 소요 |
+| 3 | 작업 중 MANUAL, 이후 STOP | 수동 전환 거부, STOP 후 HOLD. 실시간 IDLE 뒤 AUTO 선택 |
+| 4 | 초기화 → MANUAL → 네 방향 버튼 | 누를 때 이동 로그, 놓을 때 STOP. 다음 모의 IDLE까지 약 1.2초 대기 |
+| 5 | ACK 누락 / 복구 실패 | 각각 약 5초 / 18초 후 실패와 HOLD 확인 |
+| 6 | 센서 무효 / 상태 만료 / RETAIN | 유효성 false, 약 11초 뒤 STALE, 저장된 FAULT만으로 배정하지 않는 동작 확인 |
+| 7 | 연결 끊기 → 초기화 | 단절 및 새 모의 세션 확인 |
+
+상단 시나리오 버튼은 각각 기존 모의 진행을 초기화한다. 실제 통신 장애 복구 시험은 별도다. PC 전용 시연은 simulator.equipment, 합성 AGV 메시지, 메모리 SQLite를 사용한다. 실제 MQTT와 TaskExecutor 및 장치에는 연결하지 않는다. WORK_READY는 화면 시연용 상태다. 모의 IDLE 복귀가 실제 LOCKED 해제를 의미하지 않는다. 웹은 2초 간격 갱신으로 짧은 단계가 생략될 수 있다.
+
+## Windows PC MQTT 실행
 
 저장소 루트에서 Python 3.12로 실행한다. 아래 설치 명령은 최초 1회만 사용한다.
 

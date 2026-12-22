@@ -25,7 +25,7 @@ async def run():
     signals = SimpleNamespace(link=SimpleNamespace(emit=lambda state: events.put((state,))),
                               message=SimpleNamespace(emit=lambda *args: events.put(args)))
     broker = Broker(signals)
-    cfg = json.loads(Path("central/config.example.json").read_text())
+    cfg = json.loads(Path("central/config.example.json").read_text(encoding="utf8"))
     model = Central(cfg, broker.publish, ":memory:")
     peer = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     peer.on_message = lambda c, u, m: commands.put(m)

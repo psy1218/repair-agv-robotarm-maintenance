@@ -4,9 +4,18 @@
 
 이 버전은 Pi에서 SIMULATION 메시지로 Qt와 MQTT를 검증하는 용도다. REAL 설정은 시작 시 거부한다. 실제 AGV와 설비를 테스트 브로커에 연결하지 않는다. 다음 명령은 현장에서 실행할 절차이며 PC 테스트와 구분한다.
 
+## 현장 준비 체크리스트
+
+EQ-02 후면 카메라를 별도로 시험할 때는 [영상 시험 절차](vision/README.md)를 따른다. 기본 MQTT 앱에도 명령행 옵션을 제공하는 central/vision/panel.py가 필요하다. 영상 옵션을 사용하지 않으면 OpenCV와 Picamera2를 가져오지 않는다.
+
+- Pi 5, [27W USB-C 전원](https://www.raspberrypi.com/products/27w-power-supply/), 64비트 Raspberry Pi OS Desktop을 설치한 microSD 또는 SSD, 모니터와 micro-HDMI 케이블, 키보드·마우스를 준비한다. 설치 권한과 패키지 다운로드 가능 여부를 확인한다.
+- Pi 단독 시연에는 공유기 설정 변경이 필요 없다. 장치 통합에는 팀 전용 공유기, Pi 유선 LAN 연결, ESP32용 2.4 GHz SSID를 권장한다. Pi와 무선 단말이 같은 내부망에서 서로 통신할 수 있어야 한다. 학교 게스트망이나 휴대폰 핫스팟의 단말 간 격리 여부를 확인한다. 공용망 설정은 변경하지 않는다.
+- [네트워크 확인](https://www.raspberrypi.com/documentation/computers/configuration.html)은 Pi에서 `nmcli device status`, `ip -br -4 addr`, `ip route`, `timedatectl status`로 진행한다. 실제 사용 인터페이스와 IPv4, 서브넷, 게이트웨이, 시간 동기화 여부를 기록한다. 가능하면 공유기에서 Pi 주소를 DHCP 예약한다. 인터넷 없는 현장은 공통 NTP 원천도 준비한다.
+- 로컬 중앙 설정은 127.0.0.1을 유지할 수 있다. 외부 장치에서는 127.0.0.1이 자기 자신이므로 승인된 통합 단계에서 Pi의 예약 IPv4를 사용한다. 브로커 접근 권한·인증 협의 전에는 1883을 LAN에 노출하지 않는다. 포트 포워딩과 방화벽 전체 해제는 필요 없다. 비밀번호는 저장소나 인계 문서에 적지 않는다.
+
 ## 1. 배포본 준비
 
-Windows 저장소 루트에서 검토한 커밋으로 압축한다. 현장 담당자가 파일을 Pi 사용자 홈으로 옮긴다.
+Windows 저장소 루트에서 검토한 커밋으로 압축한다. git archive HEAD는 미커밋 파일을 포함하지 않는다. 작업 트리 버전은 아래 별도 패키징 명령을 사용한다. 현장 담당자가 파일을 Pi 사용자 홈으로 옮긴다.
 
 ```powershell
 git rev-parse HEAD
@@ -15,6 +24,14 @@ Get-FileHash "$env:TEMP/repair-central.tar" -Algorithm SHA256
 ```
 
 실행에 필요한 파일은 central/{main,dashboard,mqtt_client,scheduler}.py, central/config.example.json, common/{mqtt,constants}.py, common/messages.schema.json이다. common은 동일 커밋의 사본을 그대로 사용한다. PC 가상환경, 로컬 설정, SQLite, simulator, AGV 코드는 배포하지 않는다. 기존 설치를 갱신할 때는 앱을 종료하고 기존 config.json과 events.sqlite를 백업해 유지한다. 실행 계정에 central 디렉터리 쓰기 권한이 필요하다. 동일 DB를 여는 앱은 한 개만 실행한다.
+
+작업 트리의 MQTT 앱과 웹 조회만 묶을 때는 아래 명령을 사용한다. PC 전용 demo와 simulator는 제외한다. 기존 파일을 덮어쓰지 않도록 새 이름으로 만들고 Pi에서 해당 파일명으로 풀어야 한다.
+
+```powershell
+New-Item -ItemType Directory -Force central/build | Out-Null
+tar -cf central/build/pi5-camera-preview.tar central/main.py central/dashboard.py central/mqtt_client.py central/scheduler.py central/web/viewer.py central/vision/analyzer.py central/vision/inputs.py central/vision/panel.py central/vision/collect.py central/vision/replay.py central/vision/example.json central/vision/README.md central/config.example.json central/PI5.md common/constants.py common/mqtt.py common/messages.schema.json
+Get-FileHash central/build/pi5-camera-preview.tar -Algorithm SHA256
+```
 
 ## 2. Pi OS 및 패키지 확인
 
@@ -72,7 +89,7 @@ Qt는 PySide6를 먼저 찾고 없으면 PySide2를 사용한다. PySide2 이식
    sudo ss -ltnp | grep ':1883'
    ```
    전용 로컬 설정이 확인됐으나 서비스가 꺼져 있으면 `sudo systemctl start mosquitto` 후 다시 확인한다.
-2. 저장소 루트에서 `.venv/bin/python -B -m central.main --config central/config.json`을 실행한다. Qt 창, 한글 표시, MQTT 연결을 확인한다. 연결 표시는 7개 구독의 SUBACK과 요청 QoS가 일치해야 켜진다.
+2. 저장소 루트에서 `.venv/bin/python -B -m central.main --config central/config.json`을 실행한다. Qt 창, 한글 표시, MQTT 연결을 확인한다. 연결 표시는 7개 구독의 SUBACK과 요청 QoS가 일치해야 켜진다. 웹 포함 배포본은 `--web 8765`를 추가하면 같은 Pi 브라우저에서 http://127.0.0.1:8765/ 로 상태를 조회할 수 있다.
 3. 두 번째 터미널에서 아래 모의 상태만 발행한다. fault와 이동 명령은 보내지 않는다. AGV boot_id와 HOME, EQ-02 NORMAL 및 수신 시각을 확인한다.
    ```bash
    t=$(date -u +%FT%TZ)

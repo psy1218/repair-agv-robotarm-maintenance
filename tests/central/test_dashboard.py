@@ -21,7 +21,7 @@ class DashboardTest(unittest.TestCase):
         app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
         signals = Signals()
         broker = Broker(signals)
-        cfg = json.loads(Path("central/config.example.json").read_text())
+        cfg = json.loads(Path("central/config.example.json").read_text(encoding="utf8"))
         c = Central(cfg, Mock(return_value=True), ":memory:")
         self.addCleanup(c.db.close)
         window = Dashboard(c, signals)
@@ -49,6 +49,21 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(len(client.subscribe.call_args.args[0]), len(TOPICS) - 1)
         window.refresh()
         self.assertIn("AGV b", window.summary.text())
+        from simulator.equipment import Equipment
+        sensor = Equipment("EQ-01", "esp")
+        status, _ = sensor.sample("FAULT", True, stamp(c.utc()), {})
+        topic = "repair/equipment/EQ-01/status"
+        signals.message.emit(topic, json.dumps(status).encode(), True)
+        window.refresh()
+        self.assertIn("EQ-01    RETAIN", window.summary.text())
+        signals.message.emit(topic, json.dumps(status).encode(), False)
+        window.refresh()
+        self.assertIn("EQ-01    LIVE", window.summary.text())
+        original_utc = c.utc
+        c.utc = lambda: original_utc() + 11
+        window.refresh()
+        self.assertIn("EQ-01    STALE", window.summary.text())
+        c.utc = original_utc
         buttons = {b.text(): b for b in window.findChildren(QtWidgets.QPushButton)}
         buttons["LEFT"].click()
         c.publish.assert_not_called()

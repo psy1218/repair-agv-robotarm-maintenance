@@ -17,7 +17,7 @@ class TestCentral(unittest.TestCase):
         self.clock = Clock()
         self.utc = lambda: 1797750000 + self.clock()
         self.sent = []
-        self.cfg = json.loads(Path("central/config.example.json").read_text())
+        self.cfg = json.loads(Path("central/config.example.json").read_text(encoding="utf8"))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.db = str(Path(tmp.name) / "test.db")
@@ -238,3 +238,136 @@ class TestCentral(unittest.TestCase):
         self.c.tick()
         self.assertIsNone(self.c.active)
         self.assertEqual(self.c.db.execute("SELECT state FROM events").fetchone(), ("FAILED",))
+
+    def test_equipment_9d3150d(self):
+        path = Path(__file__).with_name("equipment-9d3150d.jsonl")
+        frames = [json.loads(line) for line in path.read_bytes().splitlines()]
+        self.assertEqual(len(frames), 10)
+        for idx, action in enumerate(("RESET", "CLEAN")):
+            status, fault, retry, invalid, normal = frames[idx * 5:idx * 5 + 5]
+            self.feed("equipment_status", status, True)
+            self.c.tick()
+            self.assertFalse(self.c.queue)
+            self.assertIsNone(self.c.active)
+            pair = [("equipment_status", status), ("fault", fault)]
+            for kind, data in (pair if idx == 0 else reversed(pair)):
+                self.feed(kind, data)
+            self.feed("fault", retry)
+            self.assertEqual(len(self.c.queue), 1)
+            self.c.tick()
+            command = self.sent[-1]
+            self.assertEqual(command["cmd_string"], action)
+            self.assertEqual(command["event_id"], fault["event_id"])
+            self.feed("fault", retry)
+            self.feed("equipment_status", invalid)
+            self.assertFalse(self.c.equipment[status["equipment_id"]]["sensor_valid"])
+            self.feed("equipment_status", normal)
+            self.assertFalse(self.c.queue)
+            self.c.stop()
+            self.feed("agv_status", dict(self.idle, sequence=idx + 2))
+            self.assertTrue(self.c.select("AUTO"))
+
+    def test_missing_heartbeat(self):
+        self.fault()
+        self.clock.advance(11)
+        self.feed("agv_status", dict(self.idle, sequence=2, timestamp=stamp(self.utc())))
+        self.c.tick()
+        self.assertFalse(self.sent)
+        self.assertEqual(self.c.sensor_source("EQ-02"), "STALE")
+
+    def test_heartbeat_lost_while_navigating(self):
+        self.dispatch()
+        self.feed("agv_status", self.status)
+        self.clock.advance(6)
+        self.feed("agv_status", dict(self.status, sequence=3, timestamp=stamp(self.utc())))
+        self.clock.advance(5)
+        self.c.tick()
+        self.assertEqual(self.sent[-1]["cmd_string"], "STOP")
+        self.assertEqual(self.c.control, "HOLD")
+
+    def test_previous_boot_cannot_replace_new_session(self):
+        self.feed("availability", dict(self.online, boot_id="new"))
+        self.feed("availability", self.online)
+        self.feed("agv_status", dict(self.idle, sequence=99))
+        self.assertEqual(self.c.boot, "new")
+        self.assertFalse(self.c.ready())
+
+    def test_invalid_normal_after_success(self):
+        self.success()
+        self.clock.advance(1)
+        normal, _ = self.eq.sample("NORMAL", True, stamp(self.utc()), {})
+        self.feed("equipment_status", dict(normal, sensor_valid=False))
+        self.assertEqual(len(self.sent), 1)
+        self.feed("equipment_status", dict(normal, sequence=3))
+        self.assertTrue(self.sent[-1]["recovered"])
+
+    def test_result_before_ack(self):
+        self.dispatch()
+        self.feed("result", self.result)
+        self.assertFalse(self.c.success)
+        self.feed("agv_status", self.status)
+        self.assertEqual(self.c.stage, "VERIFYING")
+
+    def test_reconnect_replayed_idle(self):
+        self.c.link(False)
+        self.c.link(True)
+        self.feed("availability", self.online)
+        self.feed("agv_status", self.idle)
+        self.assertFalse(self.c.ready())
+        self.feed("agv_status", dict(self.idle, sequence=2))
+        self.assertTrue(self.c.ready())
+
+    def test_verify_no_response(self):
+        self.success()
+        self.clock.advance(1)
+        self.feed("equipment_status", self.eq.sample("NORMAL", True, stamp(self.utc()), {})[0])
+        self.fault(Equipment("EQ-01", "b"))
+        self.feed("agv_status", dict(self.idle, sequence=3), True)
+        self.c.tick()
+        self.assertFalse(self.c.ready())
+        self.clock.advance(self.cfg["ack_sec"])
+        self.c.tick()
+        self.assertEqual(self.c.control, "HOLD")
+        self.feed("agv_status", dict(self.idle, sequence=4, timestamp=stamp(self.utc())))
+        self.c.tick()
+        self.assertEqual([m["cmd_string"] for m in self.sent], ["CLEAN", "VERIFY"])
+
+    def test_verify_release_requires_new_live_idle(self):
+        self.success()
+        self.clock.advance(1)
+        self.feed("equipment_status", self.eq.sample("NORMAL", True, stamp(self.utc()), {})[0])
+        self.fault(Equipment("EQ-01", "b"))
+        self.feed("agv_status", dict(self.idle, sequence=3))
+        self.c.tick()
+        self.assertEqual(len(self.sent), 2)
+        self.feed("agv_status", dict(self.idle, sequence=4, timestamp=stamp(self.utc())))
+        self.c.tick()
+        self.assertEqual(self.sent[-1]["cmd_string"], "RESET")
+        self.assertIsNone(self.c.wait_idle_until)
+
+    def test_rejection_overrides_early_success(self):
+        self.dispatch()
+        self.feed("result", self.result)
+        self.feed("agv_status", dict(self.status, ack=dict(self.ack, accepted=False)))
+        self.assertIsNone(self.c.active)
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.c.db.execute("SELECT state FROM events").fetchone(), ("FAILED",))
+
+    def test_real_disabled(self):
+        with self.assertRaises(ValueError):
+            Central(dict(self.cfg, execution_mode="REAL"), self.publish, ":memory:")
+
+    def test_locked_executor(self):
+        self.dispatch()
+        cfg = config()
+        ex = TaskExecutor(cfg, Navigation(cfg, self.clock), Arm(self.clock), self.clock)
+        ex.set_connected(True)
+        self.assertTrue(ex.dispatch(self.task))
+        ex.stop()
+        self.assertEqual(ex.owner, "LOCKED")
+        self.feed("agv_status", status_frame(ex, "agv", 2, stamp(self.utc())))
+        self.fault(Equipment("EQ-01", "b"))
+        self.c.tick()
+        self.assertFalse(self.c.ready())
+        self.assertFalse(self.c.select("MANUAL"))
+        self.assertEqual(len(self.sent), 1)

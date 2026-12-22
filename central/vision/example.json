@@ -1,0 +1,13 @@
+{
+  "roi": [60, 40, 160, 160],
+  "margin": 10,
+  "pixel_drop": 45,
+  "max_light_shift": 30,
+  "max_border_change_pct": 8,
+  "max_bright_pct": 8,
+  "max_dark_pct": 45,
+  "fault_pct": 12,
+  "recover_pct": 3,
+  "confirm": 3,
+  "ttl_sec": 1.0
+}
