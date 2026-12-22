@@ -26,7 +26,8 @@ def snapshot(model, source):
                          live=bool(agv and model.connected and model.fresh(agv))),
                 task=task["task_id"] if task else None, target=task["equipment_id"] if task else None,
                 stage=model.stage if task else ("WAIT IDLE" if model.wait_idle_until is not None else "—"),
-                history=model.history()[:10], queue=[item["equipment_id"] for item in model.queue])
+                history=model.history()[:10], queue=[item["equipment_id"] for item in model.queue],
+                log=list(model.log)[-30:])
 
 
 def render(data):

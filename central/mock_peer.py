@@ -52,6 +52,16 @@ class Peer:
         self.faults.update(FAULTS[name])
         self.samples()
 
+    def fault(self, target):
+        """Raise one fault without disturbing work on the other equipment."""
+        if not self.command:
+            self.issue = "normal"
+        if target in self.faults:
+            self.faults.discard(target)
+            self.samples()
+        self.faults.add(target)
+        self.samples()
+
     def receive(self, payload, retained=False):
         data = decode(COMMAND, payload, "SIMULATION", retained)
         action = data["cmd_string"]
@@ -111,6 +121,7 @@ def main():
     parser.add_argument("scenario", nargs="?", default="normal", choices=sorted(FAULTS))
     parser.add_argument("--port", type=int, default=1883, help="loopback broker or SSH forward")
     parser.add_argument("--seconds", type=float, help="stop automatically")
+    parser.add_argument("--child", action="store_true", help="stop when standard input closes")
     args = parser.parse_args()
     inbox, names = SimpleQueue(), SimpleQueue()
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
@@ -120,12 +131,20 @@ def main():
         boot_id=peer.boot, status="offline")), 1, True)
     client.on_connect = lambda c, *_: c.subscribe(COMMAND, 1)
     client.on_message = lambda c, u, m: inbox.put((m.payload, m.retain))
-    client.connect("127.0.0.1", args.port, 15)
+    client.reconnect_delay_set(1, 5)
+    client.connect_async("127.0.0.1", args.port, 15)
     client.loop_start()
-    Thread(target=lambda: [names.put(line.strip()) for line in sys.stdin], daemon=True).start()
+
+    def read():
+        for line in sys.stdin:
+            names.put(line.strip())
+        if args.child:
+            names.put(None)
+
+    Thread(target=read, daemon=True).start()
     print("MOCK peer", peer.boot, "| scenarios:", " ".join(sorted(FAULTS)), flush=True)
     started = time.monotonic()
-    pulse, begin = started, started + 4
+    pulse, begin = started, None if args.child else started + 4
     try:
         while args.seconds is None or time.monotonic() - started < args.seconds:
             try:
@@ -141,13 +160,19 @@ def main():
                 names.put(args.scenario)
             while not names.empty():
                 name = names.get()
-                if name in FAULTS:
+                if name is None:
+                    return
+                if name.startswith("fault ") and name[6:] in TASKS:
+                    peer.fault(name[6:])
+                    print(name, flush=True)
+                elif name in FAULTS:
                     peer.done.clear()
                     peer.scenario(name)
                     print("scenario", name, flush=True)
                 elif name:
                     print("unknown scenario", name, flush=True)
-            if now >= pulse:
+            # Nothing is queued while offline, so no stale samples arrive later.
+            if now >= pulse and client.is_connected():
                 pulse = now + 1.2
                 peer.step()
     except KeyboardInterrupt:

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Start this release on the LCD at every desktop login. No sudo, one user unit.
-# Usage, from the release directory: bash central/autostart.sh [on|off]
+# Usage, from the release directory: bash central/autostart.sh [on|off] [sim|mqtt]
 set -eu
 cd "$(dirname "$0")/.."
 export XDG_RUNTIME_DIR="/run/user/$(id -u)"
@@ -22,7 +22,7 @@ StartLimitIntervalSec=0
 
 [Service]
 WorkingDirectory=$PWD
-ExecStart=/bin/bash $PWD/central/lcd.sh mqtt
+ExecStart=/bin/bash $PWD/central/lcd.sh ${2:-sim}
 # The Wayland socket appears after login, so early attempts may fail.
 # A normal exit from the dashboard is respected.
 Restart=on-failure

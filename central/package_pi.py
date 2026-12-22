@@ -4,7 +4,7 @@ from pathlib import Path
 import tarfile
 import sys
 
-FILES = """central/dashboard.py central/touch.py central/demo.py central/mock_peer.py central/main.py
+FILES = """central/dashboard.py central/touch.py central/demo.py central/mock_peer.py central/mock_devices.py central/main.py
 central/mqtt_client.py central/scheduler.py central/config.example.json central/web/viewer.py
 central/vision/panel.py central/lcd.sh central/launch_pi.sh central/autostart.sh central/pi_probe.sh central/pi_check.sh
 common/mqtt.py common/constants.py common/messages.schema.json common/interfaces.py

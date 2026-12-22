@@ -11,6 +11,7 @@ test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" || { echo "Log in to the Pi desktop 
 mkdir -p central/build
 case "${1:-demo}" in
   demo) exec python3 -B -m central.demo --fullscreen --save-demo --capture central/build/lcd.png ;;
+  sim) exec python3 -B -m central.main --mock-devices --fullscreen --web 8765 --capture central/build/lcd.png --config "${2:-central/config.example.json}" ;;
   mqtt) exec python3 -B -m central.main --fullscreen --web 8765 --capture central/build/lcd.png --config "${2:-central/config.example.json}" ;;
-  *) echo "Use demo or mqtt"; exit 2 ;;
+  *) echo "Use demo, sim (mock devices) or mqtt (external devices)"; exit 2 ;;
 esac

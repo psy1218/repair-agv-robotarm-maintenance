@@ -127,6 +127,29 @@ class DemoTest(unittest.TestCase):
         self.assertEqual((stats["done"], stats["rate"]), (1, 100))
         self.assertGreater(len(touch.samples["EQ-02"]), 1)
 
+    def test_live_fault_buttons(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from central.dashboard import Dashboard, Signals
+        from central.mock_devices import MockDevices
+        window = Dashboard(self.m, Signals())
+        self.addCleanup(window.close)
+        window.timer.stop()
+        pipe = Mock()
+        cfg = dict(self.m.cfg)
+        devices = MockDevices(window, cfg, lambda port: SimpleNamespace(stdin=pipe))
+        devices.fault("EQ-01")
+        pipe.write.assert_called_once_with("fault EQ-01\n")
+        self.click("E201")
+        devices.fault("EQ-01")
+        devices.scenario("both")
+        self.assertEqual(pipe.write.call_count, 1)
+        devices.fault("EQ-02")
+        self.assertEqual(pipe.write.call_count, 2)
+        for change in (dict(host="10.0.0.2"), dict(execution_mode="REAL")):
+            with self.assertRaises(ValueError):
+                MockDevices(window, dict(cfg, **change), Mock())
+
     def test_pad_geometry(self):
         pad = self.window.touch.pad
         pad.resize(300, 300)

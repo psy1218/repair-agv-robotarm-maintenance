@@ -25,3 +25,5 @@ PY
 ss -ltn | grep -E ':(1883|18884|8765) ' || true
 sudo -n -l >/dev/null 2>&1 && echo 'sudo policy accessible' || true
 echo PROBE_DONE
+echo "== mosquitto since boot"
+{ journalctl -u mosquitto -b --no-pager -n 25 2>/dev/null; tail -n 25 /var/log/mosquitto/mosquitto.log 2>/dev/null; } || true

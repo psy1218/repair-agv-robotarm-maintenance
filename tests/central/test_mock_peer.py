@@ -58,6 +58,20 @@ class MockPeerTest(unittest.TestCase):
                 self.assertEqual(self.states(), [("EQ-02", state)])
                 self.assertEqual(self.m.control, "HOLD")
 
+    def test_second_fault_during_work(self):
+        self.peer.fault("EQ-01")
+        self.step(3)
+        self.peer.fault("EQ-02")
+        self.step(18)
+        self.assertEqual(self.actions, ["RESET", "VERIFY", "CLEAN", "VERIFY"])
+        self.assertEqual({s for _, s in self.states()}, {"COMPLETED"})
+        self.peer.scenario("unresolved")
+        self.step(20)
+        self.m.select("AUTO")
+        self.peer.fault("EQ-02")
+        self.step(9)
+        self.assertEqual(self.states()[0], ("EQ-02", "COMPLETED"))
+
     def test_stop_and_central_restart(self):
         self.peer.scenario("clean")
         self.step(3)
