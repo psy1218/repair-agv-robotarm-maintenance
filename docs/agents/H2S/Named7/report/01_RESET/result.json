@@ -1,0 +1,92 @@
+{
+    "error_string": "Success.",
+    "layer_height": 0.23999999463558197,
+    "peak_rss_mb": 180.31640625,
+    "plate_index": 0,
+    "return_code": 0,
+    "sliced_plates": [
+        {
+            "feature_type_times": {
+                "Bottom surface": 1629.5970458984375,
+                "Bridge": 111.98562622070313,
+                "Custom": 316.5317077636719,
+                "Flush": 29.0,
+                "Gap infill": 71.32278442382813,
+                "Inner wall": 397.952392578125,
+                "Internal solid infill": 3385.10986328125,
+                "Outer wall": 4839.24755859375,
+                "Top surface": 1264.957275390625,
+                "Travel": 692.1298828125,
+                "Undefined": 685.9659423828125
+            },
+            "filament_change_times": 0,
+            "filaments": [
+                {
+                    "filament_id": "GFL99",
+                    "id": 1,
+                    "main_used_g": 144.5893096923828,
+                    "total_used_g": 144.5893096923828
+                }
+            ],
+            "id": 1,
+            "layer_filament_change": 0,
+            "main_predication": 12363.2724609375,
+            "obj_cached_cnt": 0,
+            "objects": [
+                {
+                    "bbox": {
+                        "depth": 280.0,
+                        "height": 76.0,
+                        "width": 292.0,
+                        "x": 24.000009536743164,
+                        "y": 20.000009536743164,
+                        "z": 0.0
+                    },
+                    "id": 5,
+                    "name": "01_RESET.stl",
+                    "triangle_count": 4966
+                }
+            ],
+            "times": {
+                "conflict_check_time": 0,
+                "detect_overhangs_time": 4,
+                "export_gcode_time": 617,
+                "flush_plan_time": 0,
+                "generate_support_material_time": 42,
+                "infill_generate_time": 178,
+                "infill_time": 460,
+                "ironing_time": 0,
+                "make_perimeters_time": 90,
+                "multifilament_segment_2d_time": 0,
+                "other_slice_time": 1,
+                "prepare_infill_time": 282,
+                "region_split_time": 0,
+                "skirt_brim_time": 6,
+                "slice_layers_time": 29,
+                "sliced_time": 1249,
+                "sliced_time_with_cache": 623,
+                "support_detect_time": 0,
+                "support_interface_time": 0,
+                "support_normal_generate_time": 0,
+                "support_toolpath_time": 0,
+                "support_tree_generate_time": 0,
+                "toolpath_time": 24,
+                "wall_time": 61,
+                "wipe_tower_time": 3
+            },
+            "total_predication": 12731.640625,
+            "triangle_count": 4966,
+            "warning_message": ""
+        }
+    ],
+    "sparse_infill_density": 15.0,
+    "times": {
+        "export_3mf_time": 0,
+        "export_slicedata_time": 0,
+        "export_time": 0,
+        "import_time": 4,
+        "load_slicedata_time": 0,
+        "prepare_time": 12
+    },
+    "wall_loops": 2
+}

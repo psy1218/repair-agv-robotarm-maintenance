@@ -1,0 +1,143 @@
+{
+    "error_string": "Success.",
+    "layer_height": 0.23999999463558197,
+    "peak_rss_mb": 88.86328125,
+    "plate_index": 0,
+    "return_code": 0,
+    "sliced_plates": [
+        {
+            "feature_type_times": {
+                "Bottom surface": 1662.740966796875,
+                "Custom": 319.9483337402344,
+                "Flush": 29.0,
+                "Gap infill": 2.3535542488098145,
+                "Inner wall": 247.18869018554688,
+                "Internal solid infill": 1467.99658203125,
+                "Outer wall": 278.6389465332031,
+                "Top surface": 1323.900390625,
+                "Travel": 190.56729125976563,
+                "Undefined": 181.05532836914063
+            },
+            "filament_change_times": 0,
+            "filaments": [
+                {
+                    "filament_id": "GFL99",
+                    "id": 1,
+                    "main_used_g": 58.608421325683594,
+                    "total_used_g": 58.608421325683594
+                }
+            ],
+            "id": 1,
+            "layer_filament_change": 0,
+            "main_predication": 5144.36474609375,
+            "obj_cached_cnt": 0,
+            "objects": [
+                {
+                    "bbox": {
+                        "depth": 198.0,
+                        "height": 0.6800000071525574,
+                        "width": 314.0,
+                        "x": 13.0,
+                        "y": 74.9999771118164,
+                        "z": 0.0
+                    },
+                    "id": 5,
+                    "name": "Door",
+                    "triangle_count": 384
+                },
+                {
+                    "bbox": {
+                        "depth": 12.0,
+                        "height": 9.0,
+                        "width": 80.0,
+                        "x": 145.28585815429688,
+                        "y": 61.0,
+                        "z": 0.0
+                    },
+                    "id": 9,
+                    "name": "Angle",
+                    "triangle_count": 20
+                },
+                {
+                    "bbox": {
+                        "depth": 12.000000953674316,
+                        "height": 9.0,
+                        "width": 80.0,
+                        "x": 146.4645233154297,
+                        "y": 47.00001907348633,
+                        "z": 0.0
+                    },
+                    "id": 13,
+                    "name": "Angle",
+                    "triangle_count": 20
+                },
+                {
+                    "bbox": {
+                        "depth": 12.000001907348633,
+                        "height": 9.0,
+                        "width": 80.00000762939453,
+                        "x": 227.2929229736328,
+                        "y": 60.9999885559082,
+                        "z": 0.0
+                    },
+                    "id": 17,
+                    "name": "Angle",
+                    "triangle_count": 20
+                },
+                {
+                    "bbox": {
+                        "depth": 12.000000953674316,
+                        "height": 9.0,
+                        "width": 80.0,
+                        "x": 63.2859001159668,
+                        "y": 60.999969482421875,
+                        "z": 0.0
+                    },
+                    "id": 21,
+                    "name": "Angle",
+                    "triangle_count": 20
+                }
+            ],
+            "times": {
+                "conflict_check_time": 76,
+                "detect_overhangs_time": 1,
+                "export_gcode_time": 263,
+                "flush_plan_time": 0,
+                "generate_support_material_time": 2,
+                "infill_generate_time": 334,
+                "infill_time": 343,
+                "ironing_time": 0,
+                "make_perimeters_time": 15,
+                "multifilament_segment_2d_time": 0,
+                "other_slice_time": 3,
+                "prepare_infill_time": 9,
+                "region_split_time": 0,
+                "skirt_brim_time": 1,
+                "slice_layers_time": 7,
+                "sliced_time": 721,
+                "sliced_time_with_cache": 264,
+                "support_detect_time": 0,
+                "support_interface_time": 0,
+                "support_normal_generate_time": 0,
+                "support_toolpath_time": 0,
+                "support_tree_generate_time": 0,
+                "toolpath_time": 14,
+                "wall_time": 8,
+                "wipe_tower_time": 2
+            },
+            "total_predication": 5512.80126953125,
+            "triangle_count": 464,
+            "warning_message": ""
+        }
+    ],
+    "sparse_infill_density": 15.0,
+    "times": {
+        "export_3mf_time": 0,
+        "export_slicedata_time": 0,
+        "export_time": 0,
+        "import_time": 8,
+        "load_slicedata_time": 0,
+        "prepare_time": 42
+    },
+    "wall_loops": 2
+}

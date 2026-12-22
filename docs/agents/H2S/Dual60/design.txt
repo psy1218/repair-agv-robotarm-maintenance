@@ -1,0 +1,36 @@
+# H2S dual add-on, dimensions mm
+g=3.4
+t=1.2
+b=t+g
+h=b+t
+corner=poly([(0,0),(12,0),(12,t),(t,t),(t,b),(12,b),(12,h),(h,h),(h,12),(b,12),(b,h),(t,h),(t,12),(0,12)],4.8)
+# outer jaw along vertical side
+
+base=poly([(0,0),(13,0),(13,t),(t,t),(t,b),(13,b),(13,h),(t,h),(t,13),(0,13)],4.8)
+for i in range(16):
+ x=50+22*(i%8);y=50+22*(i//8)
+ put('A-Corner',corner,x,y)
+ put('B-Base',base,x,y+44)
+# 2 corner fences per breadboard
+clip=poly([(0,0),(16,0),(16,2),(2,2),(2,12),(0,12) ],4.8)
+for i in range(8):put('C-Board',clip,50+22*i,139)
+# adhesive L bracket
+brace=poly([(0,0),(12,0),(12,2.4),(2.4,2.4),(2.4,12),(0,12) ],6)
+for i in range(4):put('D-Camera',brace,50+21*i,159)
+led=roundplate(46,20,3,1.2)-hole(12,10,2.7)-hole(34,10,2.7)
+# open bottom cradle, ID 16
+tray=box(0,0,19,22,0,1.2)-slot(4,2,11,16)
+for x in (0,17.5):tray+=box(x,0,1.5,22,0,3.6)
+tray+=box(0,20.5,19,1.5,0,3.6)
+for i in range(2):
+ put('E-LED',led,50+53*i,181)
+ put('F-Button',tray,159+26*i,181)
+for i,z in enumerate([1.68,2.64,3.6]):
+ m=M.cylinder(.96,5,quality=32)+M.cylinder(z,2,quality=32)
+ put('G-Tip'+str(i+1),m,143+18*i,161)
+# ESP32 adapter for insulated carrier, tie slots
+esp=roundplate(56,35,2,1.2)-slot(3,2,50,31)
+for x in (5,46):esp+=box(x,10,5,15,0,1.2)+box(0 if x==5 else 49,15,7,5,0,1.2)
+for i in range(4):put('H-ESP32',esp,22+64*i,211)
+assert len(items)==55
+
