@@ -1,0 +1,310 @@
+import importlib.util
+import json
+import os
+import unittest
+from http.client import HTTPConnection
+
+from simulator.agv_simulator import Clock
+
+
+@unittest.skipUnless(any(importlib.util.find_spec(p) for p in ("PySide6", "PySide2")), "Qt required")
+class DemoTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+        from central.dashboard import QtWidgets
+        cls.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+    def setUp(self):
+        from central.demo import Demo, DemoWindow, QtWidgets
+        self.demo = Demo()
+        self.m = self.demo.model
+        self.addCleanup(self.m.db.close)
+        self.clock = Clock()
+        start = self.m.utc()
+        self.m.clock = self.clock
+        self.m.utc = lambda: start + self.clock()
+        self.window = DemoWindow(self.demo)
+        self.addCleanup(self.window.close)
+        self.window.timer.stop()
+        self.window.pulse.stop()
+        self.buttons = {b.text(): b for b in self.window.findChildren(QtWidgets.QPushButton)}
+
+    def click(self, key):
+        self.buttons[key].click()
+        self.window.refresh()
+
+    def step(self, n=1):
+        for _ in range(n):
+            self.clock.advance(1.2)
+            self.demo.step()
+            self.window.refresh()
+
+    def test_auto(self):
+        self.click("동시 고장")
+        self.assertEqual(self.m.active["equipment_id"], "EQ-01")
+        self.assertEqual(self.m.queue[0]["equipment_id"], "EQ-02")
+        self.step(6)
+        self.assertIn("VERIFYING", self.window.summary.text())
+        self.step()
+        self.assertIn("IDLE 대기", self.window.summary.text())
+        self.step(9)
+        self.assertEqual(self.m.db.execute("SELECT COUNT(*) FROM events WHERE state='COMPLETED'").fetchone()[0], 2)
+        self.assertTrue(self.m.ready())
+
+    def test_failures(self):
+        self.click("ACK 누락")
+        self.step(5)
+        self.assertEqual(self.m.control, "HOLD")
+        self.click("복구 실패")
+        self.step(16)
+        self.assertTrue(any("VERIFY submitted" in line for line in self.m.log))
+        self.assertEqual(self.m.db.execute("SELECT COUNT(*) FROM events WHERE state='FAILED'").fetchone()[0], 2)
+        self.click("연결 끊기")
+        self.assertFalse(self.m.connected)
+        self.click("초기화")
+        self.assertTrue(self.m.ready())
+
+    def test_sources(self):
+        self.click("RETAIN")
+        self.assertEqual(self.m.sensor_source("EQ-02"), "RETAIN")
+        self.assertFalse(self.m.active)
+        self.click("센서 무효")
+        self.assertFalse(self.m.equipment["EQ-02"]["sensor_valid"])
+        self.click("상태 만료")
+        self.step(10)
+        self.assertIn("STALE", self.window.summary.text())
+
+    def test_controls(self):
+        self.click("MANUAL")
+        for direction in ("FORWARD", "BACKWARD", "LEFT", "RIGHT"):
+            self.window.touch.pad.press(direction)
+            self.window.touch.pad.release()
+            self.window.refresh()
+            self.assertIn(direction + " submitted", self.m.log[-2])
+            self.assertIn("STOP submitted", self.m.log[-1])
+            self.step()
+        self.click("AUTO")
+        self.assertEqual(self.m.control, "AUTO")
+        for key in ("E201", "E202"):
+            self.click(key)
+            self.assertTrue(self.m.active)
+            self.click("STOP")
+            self.assertEqual(self.m.control, "HOLD")
+            self.assertFalse(self.m.active)
+
+    def test_touch_and_history(self):
+        self.window.resize(800, 480)
+        self.window.show()
+        self.app.processEvents()
+        self.assertLessEqual(self.window.minimumSizeHint().height(), 480)
+        self.assertGreaterEqual(self.buttons["STOP"].height(), 44)
+        self.click("작업 실패")
+        self.step(6)
+        row = self.m.history()[0]
+        self.assertEqual((row["action"], row["state"], row["reason"]),
+                         ("CLEAN", "FAILED", "Mock task failed"))
+        self.assertGreater(row["seconds"], 0)
+        self.assertIn(row["task"], self.window.touch.history.toPlainText())
+        self.click("E201")
+        self.click("AGV 단절")
+        self.assertEqual(self.m.history()[0]["state"], "ABORTED")
+        self.assertFalse(self.m.ready())
+
+    def test_detail_pages(self):
+        touch = self.window.touch
+        self.window.resize(800, 480)
+        self.window.show()
+        self.click("E201")
+        for target in ("EQ-01", "EQ-02"):
+            touch.tabs.setCurrentIndex(0)
+            touch.open(target)
+            self.assertIs(touch.tabs.currentWidget(), touch.details[target])
+            self.app.processEvents()
+        self.step(8)
+        self.assertIn("AGV 명령 수락", self.window.events.toPlainText())
+        self.assertEqual([touch.tabs.tabText(i) for i in range(touch.tabs.count())],
+                         ["공장 관제", "설비 1", "설비 2", "구역 맵", "수동 제어", "작업 이력", "상세 신호", "모의 시험"])
+        stats = self.m.stats()
+        self.assertEqual((stats["done"], stats["rate"]), (1, 100))
+        self.assertGreater(len(touch.samples["EQ-02"]), 1)
+
+    def test_live_fault_buttons(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from central.dashboard import Dashboard, Signals
+        from central.mock_devices import MockDevices
+        window = Dashboard(self.m, Signals())
+        self.addCleanup(window.close)
+        window.timer.stop()
+        pipe = Mock()
+        cfg = dict(self.m.cfg)
+        devices = MockDevices(window, cfg, lambda port: SimpleNamespace(stdin=pipe))
+        devices.fault("EQ-01")
+        pipe.write.assert_called_once_with("fault EQ-01\n")
+        self.click("E201")
+        devices.fault("EQ-01")
+        devices.scenario("both")
+        self.assertEqual(pipe.write.call_count, 1)
+        devices.fault("EQ-02")
+        self.assertEqual(pipe.write.call_count, 2)
+        for change in (dict(host="10.0.0.2"), dict(execution_mode="REAL")):
+            with self.assertRaises(ValueError):
+                MockDevices(window, dict(cfg, **change), Mock())
+
+    def test_detail_values(self):
+        touch = self.window.touch
+        self.step(4)
+        self.assertEqual(self.m.stats("EQ-01")["faults"], 0)
+        self.click("E201")
+        self.window.refresh()
+        data = self.m.equipment["EQ-01"]["sensor_data"]
+        self.assertEqual((data["trip"], data["mock_motor_current"]), (1, 0))
+        self.step(12)
+        self.assertGreater(self.m.equipment["EQ-01"]["sensor_data"]["mock_motor_current"], 2)
+        self.assertEqual((self.m.stats("EQ-01")["faults"], self.m.stats("EQ-02")["faults"]), (1, 0))
+        normal, total = touch.uptime["EQ-01"]
+        self.assertTrue(0 < normal < total)
+        self.assertEqual(*touch.uptime["EQ-02"])
+        # Real equipment sends no example values. The page must still draw.
+        self.window.resize(800, 480)
+        self.window.show()
+        for target, values in (("EQ-01", {"trip": 0, "reset": 0, "safe": 1, "healthy": 1}), ("EQ-02", {})):
+            self.m.equipment[target]["sensor_data"] = values
+            touch.open(target)
+            self.app.processEvents()
+            self.window.grab()
+
+    def test_alert_and_resume(self):
+        touch = self.window.touch
+        self.window.show()
+        self.assertEqual(touch.alert.text(), "")
+        self.assertFalse(touch.resume.isVisible())
+        self.click("동시 고장")
+        self.assertIn("EQ-01 E201 처리 중", touch.alert.text())
+        self.assertIn("EQ-02 E202 대기", touch.alert.text())
+        self.click("STOP")
+        self.assertIn("운영자 정지", touch.alert.text())
+        self.assertTrue(touch.resume.isVisible())
+        self.assertFalse(touch.resume.isEnabled())
+        self.step(2)
+        self.assertTrue(touch.resume.isEnabled())
+        touch.resume.click()
+        self.window.refresh()
+        self.assertEqual(self.m.control, "AUTO")
+        self.assertFalse(touch.resume.isVisible())
+        for key, steps, reason in (("ACK 누락", 6, "AGV 응답 없음"), ("작업 실패", 7, "모의 작업 실패"),
+                                   ("복구 실패", 17, "센서가 복구되지 않음"), ("AGV 단절", 0, "")):
+            self.click(key)
+            self.step(steps)
+            if reason:
+                self.assertIn(reason, touch.alert.text())
+        self.click("연결 끊기")
+        self.assertIn("통신 끊김", touch.alert.text())
+        self.assertFalse(touch.resume.isVisible())
+
+    def test_factory_opens_only_live_equipment(self):
+        from central.dashboard import QtCore, QtGui
+        touch = self.window.touch
+        self.window.resize(800, 480)
+        self.window.show()
+        touch.tabs.setCurrentIndex(0)
+        self.app.processEvents()
+        plant = touch.tabs.currentWidget().layout().itemAt(0).widget()
+        plant.grab()
+
+        def tap(x, y):
+            touch.tabs.setCurrentIndex(0)
+            spot = QtCore.QPointF(x, y)
+            left = QtCore.Qt.LeftButton
+            plant.mouseReleaseEvent(QtGui.QMouseEvent(QtCore.QEvent.MouseButtonRelease, spot, spot, left, left,
+                                                      QtCore.Qt.NoModifier))
+            return touch.tabs.currentWidget()
+
+        self.assertEqual(set(plant.spots), {"EQ-01", "EQ-02"})
+        for target, areas in plant.spots.items():
+            for area in areas:
+                self.assertIs(tap(area.center().x(), area.center().y()), touch.details[target])
+        for x, y, _ in plant.PLANS:
+            spot = plant.at(x+.65, y+1.2, .3)
+            self.assertEqual(touch.tabs.indexOf(tap(spot.x(), spot.y())), 0)
+
+    def test_pad_geometry(self):
+        pad = self.window.touch.pad
+        pad.resize(300, 300)
+        spots = {(150, 40): "FORWARD", (150, 260): "BACKWARD", (40, 150): "LEFT", (260, 150): "RIGHT",
+                 (150, 150): "STOP", (2, 2): None}
+        for spot, name in spots.items():
+            self.assertEqual(pad.hit(*spot), name)
+
+    def test_mock_tab_buttons(self):
+        from central.dashboard import QtWidgets
+        touch = self.window.touch
+        for target in ("EQ-01", "EQ-02"):
+            names = [b.text() for b in touch.details[target].findChildren(QtWidgets.QPushButton)]
+            self.assertEqual(names, ["‹  공장 관제"])
+        for number, target in (("1", "EQ-01"), ("2", "EQ-02")):
+            self.click("초기화")
+            self.click(f"설비 {number} 모의 고장 발생")
+            self.assertEqual(self.m.active["equipment_id"], target)
+
+    def test_recording(self):
+        import tempfile
+        import time
+        from pathlib import Path
+        from unittest import mock
+        import central.recorder as recorder
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recorder, "PART", 150_000):
+            r = self.window.recorder
+            r.folder = Path(tmp)
+            self.click("화면 녹화 시작")
+            self.assertIn("●", self.window.touch.header.text())
+            end = time.monotonic()+3
+            while time.monotonic() < end:
+                self.app.processEvents()
+                time.sleep(.005)
+            self.window.refresh()
+            self.assertIn("녹화 중지", r.buttons[0].text())
+            r.buttons[0].click()
+            self.assertFalse(r.active)
+            self.assertNotIn("●&nbsp;", self.window.touch.header.text().split("SIMULATION")[1].split("</span>", 4)[-1])
+            files = sorted(Path(tmp).glob("*.avi"))
+            self.assertGreater(len(files), 1)
+            for path in files:
+                data = path.read_bytes()
+                self.assertEqual((data[:4], int.from_bytes(data[4:8], "little")), (b"RIFF", len(data)-8))
+            if importlib.util.find_spec("cv2"):
+                import cv2
+                frames = 0
+                for path in files:
+                    video = cv2.VideoCapture(str(path))
+                    self.assertEqual(video.get(cv2.CAP_PROP_FPS), 10)
+                    while video.read()[0]:
+                        frames += 1
+                    video.release()
+                self.assertTrue(26 <= frames <= 31, frames)
+
+    def test_read_only(self):
+        from central.web.viewer import Viewer
+        server = Viewer(self.m, "PC MOCK", 0)
+        self.addCleanup(server.close)
+        conn = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+        self.addCleanup(conn.close)
+
+        def request(path, code=200, method="GET"):
+            conn.request(method, path)
+            response = conn.getresponse()
+            self.assertEqual(response.status, code)
+            return response.read().decode()
+
+        self.assertIn("PC MOCK", request("/"))
+        self.click("E202")
+        self.step(2)
+        self.m.equipment["EQ-02"]["sensor_data"] = {"text": "<script>alert(1)</script>"}
+        server.update(self.m)
+        data = json.loads(request("/status.json"))
+        self.assertEqual(data["stage"], "NAVIGATING")
+        self.assertEqual(data["equipment"]["EQ-02"]["status"], "FAULT")
+        self.assertNotIn("<script>", request("/"))
+        request("/config.json", 404)
+        request("/status.json", 501, "POST")
