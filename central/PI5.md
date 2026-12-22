@@ -1,6 +1,26 @@
 # Raspberry Pi 5 중앙 관제 배포 및 검증
 
-**HARDWARE_NOT_TESTED** · Agent 01 · MQTT v1 CR-04-002
+**중앙 Pi 5와 LCD는 SIMULATION으로 확인 · 설비, AGV, REAL은 HARDWARE_NOT_TESTED** · Agent 01 · MQTT v1 CR-04-002
+
+## 2026-12-22 중앙 Pi 실기 결과
+
+환경은 Debian 13.7 arm64, Python 3.13.5, labwc Wayland, DSI 800×480, PySide2 5.15, paho 2.1, Mosquitto 2.0.21이다. 배포본은 1222c다.
+
+| 확인 | 결과 |
+|---|---|
+| LCD 전체 화면, 터치로 모의 동시 고장 | EQ-01, EQ-02 COMPLETED |
+| 격리 Mosquitto 시험(pi_check.sh) | 인증, 잘못된 JSON, 우선순위, VERIFY, 재연결, HOLD 통과 |
+| PC 모의 장치 → SSH 터널 → Pi Mosquitto → LCD 앱, 동시 고장 | RESET 후 CLEAN, 각 8초, COMPLETED |
+| 같은 경로, SUCCESS 후 센서 미복구 | FAILED(sensor recovery timeout), HOLD |
+
+장치망에서의 직접 접속, 자동 시작, 실물 설비와 AGV는 미검증이다. 1883은 로컬 전용이다.
+
+재배포와 모의 장치 실행은 Windows 저장소 루트에서 한다. Release는 매번 새 이름을 쓴다. 모의 장치 창에서 both, clean, reset, failed, unresolved, noack, offline, normal을 입력한다. 종료 후 설비의 마지막 SIMULATION 상태가 retain으로 남는다.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File central/deploy.ps1 -Release 1222d -Mode mqtt
+central/.venv/Scripts/python.exe -B -m central.mock_peer --port 18886
+```
 
 이 버전은 Pi에서 SIMULATION 메시지로 Qt와 MQTT를 검증하는 용도다. REAL 설정은 시작 시 거부한다. 실제 AGV와 설비를 테스트 브로커에 연결하지 않는다. 다음 명령은 현장에서 실행할 절차이며 PC 테스트와 구분한다.
 
