@@ -1,0 +1,25 @@
+{
+  "status": "SINGLE FRAME",
+  "reason": "OK",
+  "measured": true,
+  "sensor": "UNCONFIRMED",
+  "last": null,
+  "count": 0,
+  "fps": 0,
+  "source": "20261222T103651_085753Z",
+  "sample_pct": 0.15200314218381775,
+  "config": {
+    "roi": [
+      280,
+      25,
+      760,
+      670
+    ],
+    "drop": 45,
+    "fault": 2.0,
+    "recover": 0.5,
+    "confirm": 3,
+    "method": "aligned",
+    "ttl": 1.0
+  }
+}

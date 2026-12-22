@@ -1,5 +1,9 @@
 # RE:PAIR ESP32 P0
 
+[H2S 제작안과 부품표](FABRICATION.md) · [현장 실측 체크리스트](BUILD_CHECKLIST.md) · [영상 연동 요청 CR-02-002](CR-02-002.md)
+
+**제작 변경**　EQ-02는 Pi 5와 Camera Module V3를 사용할 예정이다. ESP32 B의 영상 수신은 승인 전이며 현재 구현은 ADC 전용이다. 아래 ADC 보정과 배포 문서의 광센서 절차는 기존 구현 참고용이다. [이전 350 mm 외함 도면](calibration/layout.pdf)의 상단 맞춤선은 H2S 309 mm 후보에 사용하지 않는다.
+
 [현장 배포 가이드](DEPLOYMENT.md)에서 부품, 배선, 설정, 보드별 명령과 인수 시험 절차를 확인한다.
 
 **HARDWARE_NOT_TESTED** · 설비별 독립 보드용 Arduino 스케치. 기본 빌드는 입력과 MQTT를 비활성화한다. 실제 장치 연결과 구동은 현장 승인 및 물리 전원 차단 수단 확보 후 진행한다. 저전압 모형 전용이며 실제 안전 회로에 연결하지 않는다.
