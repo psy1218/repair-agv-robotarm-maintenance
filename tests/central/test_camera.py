@@ -153,7 +153,20 @@ class CameraTest(unittest.TestCase):
         self.assertEqual(self.live.photos[1][2], .2)
         self.assertEqual(factory.look("EQ-02")["word"], "정상")
         self.demo.start("clean")  # A mock fault is still visible, and labelled.
-        self.assertEqual((factory.look("EQ-02")["word"], factory.look("EQ-02")["extra"]), ("고장", "모의 E202"))
+        with mock.patch.object(self.demo.model, "active", None):
+            self.assertEqual((factory.look("EQ-02")["word"], factory.look("EQ-02")["extra"]), ("고장", "모의 E202"))
+        self.assertEqual(self.demo.model.active["equipment_id"], "EQ-02")
+        self.assertEqual((factory.look("EQ-02")["word"], factory.look("EQ-02")["extra"]), ("정상", "확인 중"))
+        self.assertIn("AGV가 작업을 마치면 완료", self.window.touch.warning()[0])
+        self.assertEqual(self.demo.model.equipment["EQ-02"]["status"], "FAULT")  # Shown only, not decided.
+        self.assertNotEqual(self.demo.model.stage, "COMPLETED")
+        self.server.info.update(sensor_valid=False, reason="BACKGROUND", pct=None, status="INVALID")
+        self.spin(lambda: self.feed.latest[1]["reason"] == "BACKGROUND")
+        self.assertEqual(factory.look("EQ-02")["word"], "정상")  # The AGV passes by: same as the green lamp.
+        self.server.info.update(info, status="FAULT", last="FAULT", pct=3.0)
+        self.spin(lambda: self.feed.latest[1]["last"] == "FAULT")
+        self.assertEqual(factory.look("EQ-02")["word"], "고장")
+        self.assertIn("EQ-02 E202 처리 중", self.window.touch.warning()[0])
         files = sorted((self.media/"photos").glob("*.jpg"))
         with mock.patch.object(camera, "boot_id", return_value="next boot"):
             self.assertEqual(camera.Photos(self.media/"photos").pair, [None, None])

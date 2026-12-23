@@ -1,66 +1,63 @@
 """Floor in centimetres, as the AGV reports it: (0, 0) is the parked AGV, +x is forward, +y is to its left.
 
-The four layouts are the agreed filming plan. Only the drawing and the mock robot use them: the real AGV
-keeps its own places and plans its own way.
+The layouts were agreed with the driving side on 12-24. Its list called them 2 and 3; here they are 1 and 2. Only the drawing and the mock robot use them:
+the real AGV keeps its own places and plans its own way.
 """
 from functools import lru_cache
 from heapq import heappop, heappush
 from math import atan2, ceil, cos, degrees, hypot, radians, sin
 
-SIZE = (-14, -75, 200, 75)  # x_min, y_min, x_max, y_max
 WIDE, DEEP = 20, 10  # Drawn size of a machine and of an obstacle.
 STOP, ZONE, LANE = 27, 55, 28  # Final stop and docking zone in front of a machine, and the width of that zone.
 CLEAR, STEP = 28, 5  # Mock route: distance kept from everything, and grid.
-DECOR = {"3": "컨베이어", "4": "포장기"}
 
 
-def scene(name, goals, first, second, third, fourth, *blocks, turned=()):
-    """Written as in the plan: (right, forward). Machines by the middle of the front, obstacles by the centre.
+def scene(number, name, size, first, second, third, fourth, way=()):
+    """Machines as (x, y) of the middle of the front and the heading of the AGV that stands before it.
 
-    A turned machine faces left (+y), so the AGV stands beside it and looks right. The others face HOME."""
-    turn = lambda spot: (spot[1], -spot[0])
-    return dict(name=name, goals=goals, fronts={"EQ-01": turn(first), "EQ-02": turn(second)},
-                turned=turned, decor={"3": turn(third), "4": turn(fourth)}, blocks=tuple(map(turn, blocks)))
+    Machines 3 and 4 are models without any signal, given as (x, y) of the front. Their places are not measured yet.
+    way is the agreed way from machine 1 to 2, when it is not the shortest one.
+    size is the drawn part of the floor: x_min, y_min, x_max, y_max."""
+    places = {"EQ-01": first, "EQ-02": second}
+    return dict(number=number, name=name, size=size, goals=("EQ-01", "EQ-02"), fronts={k: v[:2] for k, v in places.items()},
+                heads={k: v[2] for k, v in places.items()}, others={"3": third, "4": fourth}, way=way)
 
 
-SCENES = (
-    # Reported by the driving side on 12-23: EQ-01 front (100, 40), EQ-02 front (70, -40).
-    scene("장애물 없음", ("EQ-01",), (-40, 100), (40, 70), (-65, 170), (60, 150), turned=("EQ-02",)),
-    scene("장애물 1개", ("EQ-01", "EQ-02"), (-45, 125), (40, 175), (-65, 185), (65, 10), (5, 95)),
-    scene("장애물 2개", ("EQ-01",), (20, 180), (-45, 125), (65, 180), (-65, 15), (15, 60), (-5, 90)),
-    scene("장애물 3개", ("EQ-01",), (5, 170), (-35, 165), (65, 140), (65, 165), (0, 75), (20, 75), (40, 75)))
+SCENES = (scene(1, "설비 2 · 오른쪽 100cm", (-20, -125, 140, 35), (100, 0, 0), (100, -100, 0),
+                (100, -33), (100, -67)),
+          scene(2, "설비 2 · 왼쪽 80cm", (-25, -45, 155, 105), (130, 0, 0), (0, 80, 180),
+                (65, 40), (130, 40), ((103, 60), (85, 80))))  # Between 3 and 4, then around the outside of 3.
 
 
 def stop(number, key, ahead=STOP):
     """Where the AGV stands at HOME or in front of a machine."""
     if key == "HOME":
         return 0, 0
-    x, y = SCENES[number]["fronts"][key]
-    return (x, y+ahead) if key in SCENES[number]["turned"] else (x-ahead, y)
+    (x, y), head = SCENES[number]["fronts"][key], SCENES[number]["heads"][key]
+    return {0: (x-ahead, y), -90: (x, y+ahead), 180: (x+ahead, y)}[head]
 
 
 def facing(number, key):
     """Heading of the AGV while it stands there."""
-    return -90.0 if key in SCENES[number]["turned"] else 0.0
+    return 0.0 if key == "HOME" else float(SCENES[number]["heads"][key])
 
 
 def body(number, key):
     """(x, y, dx, dy) of a machine."""
-    x, y = SCENES[number]["fronts"][key]
-    return (x-WIDE/2, y-DEEP, WIDE, DEEP) if key in SCENES[number]["turned"] else (x, y-WIDE/2, DEEP, WIDE)
+    (x, y), head = SCENES[number]["fronts"][key], SCENES[number]["heads"][key]
+    return {0: (x, y-WIDE/2, DEEP, WIDE), -90: (x-WIDE/2, y-DEEP, WIDE, DEEP), 180: (x-DEEP, y-WIDE/2, DEEP, WIDE)}[head]
 
 
 def lane(number, key):
     """(x, y, dx, dy) of the docking zone in front of a machine."""
-    x, y = SCENES[number]["fronts"][key]
-    return (x-LANE/2, y, LANE, ZONE) if key in SCENES[number]["turned"] else (x-ZONE, y-LANE/2, ZONE, LANE)
+    (x, y), head = SCENES[number]["fronts"][key], SCENES[number]["heads"][key]
+    return {0: (x-ZONE, y-LANE/2, ZONE, LANE), -90: (x-LANE/2, y, LANE, ZONE), 180: (x, y-LANE/2, ZONE, LANE)}[head]
 
 
 def solids(number):
     """(x, y, dx, dy) of everything that stands on the floor."""
     s = SCENES[number]
-    return ([body(number, key) for key in s["fronts"]] + [(x, y-WIDE/2, DEEP, WIDE) for x, y in s["decor"].values()]
-            + [(x-DEEP/2, y-WIDE/2, DEEP, WIDE) for x, y in s["blocks"]])
+    return [body(number, key) for key in s["fronts"]] + [(x, y-WIDE/2, DEEP, WIDE) for x, y in s["others"].values()]
 
 
 def room(x, y, boxes):
@@ -77,13 +74,17 @@ def route(number, start, goal):
     """Expected way as corner points, or None. start is HOME, a machine or an (x, y) position."""
     boxes = solids(number)
     first = [start if isinstance(start, tuple) else stop(number, start)]
+    x, y = stop(number, "EQ-01")
+    if SCENES[number]["way"] and goal == "EQ-02" and hypot(first[0][0]-x, first[0][1]-y) < 8:
+        return (first[0], *SCENES[number]["way"], stop(number, goal))
     for key in SCENES[number]["fronts"]:
         x, y = stop(number, key)
         if hypot(first[0][0]-x, first[0][1]-y) < 8:
             first.append(stop(number, key, ZONE))  # Backs out of the docking zone first.
     last = [stop(number, goal)] if goal == "HOME" else [stop(number, goal, ZONE), stop(number, goal)]
     a, b = first[-1], last[0]
-    cells = [(x, y) for x in range(0, 191, STEP) for y in range(-65, 66, STEP) if room(x, y, boxes) >= CLEAR]
+    x0, y0, x1, y1 = SCENES[number]["size"]
+    cells = [(x, y) for x in range(0, x1-9, STEP) for y in range(y0+10, y1-9, STEP) if room(x, y, boxes) >= CLEAR]
     near = lambda p: min(cells, key=lambda c: hypot(c[0]-p[0], c[1]-p[1]))
     free, begin, end = set(cells), near(a), near(b)
     cost, came, heap = {begin: 0}, {}, [(0, begin)]
@@ -130,7 +131,8 @@ def drive(position, points, step, end=0.0):
     while points and step > 0:
         dx, dy = points[0][0]-x, points[0][1]-y
         left = hypot(dx, dy)
-        back = heading == 0 and dx < 0 and abs(dy) < .01 or heading == -90 and dy > 0 and abs(dx) < .01
+        back = (heading == 0 and dx < 0 and abs(dy) < .01 or heading == -90 and dy > 0 and abs(dx) < .01
+                or heading == 180 and dx > 0 and abs(dy) < .01)
         if left > .01 and not back:
             heading = round(degrees(atan2(dy, dx)), 1)
         if left > step:

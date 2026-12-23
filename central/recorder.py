@@ -88,8 +88,9 @@ class Recorder(QtCore.QObject):
         hours = f"{seconds//3600}:" if seconds >= 3600 else ""
         return f"{hours}{seconds//60 % 60:02d}:{seconds % 60:02d}"
 
-    def button(self):
-        button = W.QPushButton("화면 녹화 시작")
+    def button(self, button=None):
+        button = button or W.QPushButton()
+        button.setText("화면 녹화 시작")
         button.setObjectName("record")
         button.setSizePolicy(W.QSizePolicy.Expanding, W.QSizePolicy.Expanding)
         button.clicked.connect(lambda checked=False: self.toggle())

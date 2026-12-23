@@ -22,6 +22,9 @@ JOG = dict(ARM_LEFT=("base", 1), ARM_RIGHT=("base", -1), ARM_UP=("shoulder", 1),
            ARM_FORWARD=("elbow", 1), ARM_BACKWARD=("elbow", -1), GRIP_OPEN=("gripper", 1), GRIP_CLOSE=("gripper", -1))
 
 
+AHEAD = 2  # Seconds.
+
+
 class Central:
     def __init__(self, config, publish, database, utc=time.time, clock=time.monotonic):
         self.cfg, self.publish = config, publish
@@ -52,6 +55,8 @@ class Central:
         self.wait_idle_until = None
         self.idle_after = None
         self.connected = self.idle = False
+        self.parked = None  # Real AGV that the mock one replaced. It may come back with the same boot_id.
+        self.drops = 0  # Lost broker connections since the start. Display only.
         self.control = "AUTO"
         self.hold_reason = None
         self.place, self.trail, self.told = None, deque(maxlen=400), set()
@@ -105,6 +110,7 @@ class Central:
 
     def link(self, connected):
         if not connected and self.connected:
+            self.drops += 1
             self.hold("MQTT disconnected")
             for task in self.queue:
                 self.save(task, "ABORTED", "MQTT disconnected")
@@ -149,7 +155,7 @@ class Central:
             return False
         self.scene = number
         self.trail.clear()
-        self.record(f"구역 맵 · 시나리오 {number+1}")
+        self.record(f"구역 맵 · 시나리오 {floor.SCENES[number]["number"]}")
         return True
 
     def telemetry(self, frame):
@@ -185,7 +191,9 @@ class Central:
             self.record(text)
 
     def fresh(self, frame):
-        return stamp(self.utc() - self.cfg["fresh_sec"]) <= frame["timestamp"] <= stamp(self.utc())
+        """The AGV clock may run a little ahead. A result is sent once, so it must not be lost for that."""
+        ahead = AHEAD if "agv_id" in frame else 0
+        return stamp(self.utc() - self.cfg["fresh_sec"]) <= frame["timestamp"] <= stamp(self.utc() + ahead)
 
     def sensor_source(self, target):
         if target in self.equipment:
@@ -224,9 +232,13 @@ class Central:
                 if boot == self.boot:
                     self.reset_agv("LWT")
                     self.record("AGV offline")
+                    if boot.startswith("mock-"):
+                        self.retired_agv.discard(self.parked)  # The real AGV kept running behind the mock one.
             elif self.fresh(frame) and self.boot != boot and boot not in self.retired_agv:
                 if self.last_boot and self.last_boot != boot:
                     self.retired_agv.add(self.last_boot)
+                    if boot.startswith("mock-") and not self.last_boot.startswith("mock-"):
+                        self.parked = self.last_boot
                 if self.boot:
                     self.reset_agv("AGV reboot")
                 self.boot = self.last_boot = boot
@@ -354,7 +366,7 @@ class Central:
                 return
             if frame["task_id"] == task["task_id"]:
                 self.acked = True
-                self.deadline = self.clock() + self.cfg["task_sec"]
+                self.deadline = self.clock() + self.allowed("task_sec")
                 self.record("ACK")
         if self.acked and frame["task_id"] != task["task_id"]:
             self.stop("AGV task mismatch")
@@ -388,8 +400,13 @@ class Central:
             self.success = self.active["proof"]["work"] = frame["timestamp"]
             self.active["proof"]["mock_agv"] = self.boot.startswith("mock-")
             self.stage = "VERIFYING"
-            self.deadline = self.clock() + self.cfg["verify_sec"]
+            self.deadline = self.clock() + self.allowed("verify_sec")
             self.record("VERIFYING")
+
+    def allowed(self, name):
+        """The real AGV is slow, and it hides the EQ-02 window until it has moved away. The mock one waits by itself."""
+        value = self.cfg[name] if self.boot.startswith("mock-") else self.cfg.get("real_" + name, self.cfg[name])
+        return value[self.active["equipment_id"]] if isinstance(value, dict) else value
 
     def check_timeout(self):
         if self.wait_idle_until is not None and self.clock() >= self.wait_idle_until:

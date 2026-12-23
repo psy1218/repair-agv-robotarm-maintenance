@@ -8,6 +8,8 @@
   "contamination_key": "contamination",
   "fresh_sec": 10,
   "ack_sec": 5,
-  "task_sec": 300,
-  "verify_sec": 10
+  "task_sec": 3600,
+  "verify_sec": 10,
+  "real_task_sec": 3600,
+  "real_verify_sec": {"EQ-01": 60, "EQ-02": 3600}
 }

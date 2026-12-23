@@ -118,40 +118,50 @@ class MockPeerTest(unittest.TestCase):
 
     def test_places_agreed_with_the_driver(self):
         from central import floor
-        self.assertEqual(floor.SCENES[0]["fronts"], {"EQ-01": (100, 40), "EQ-02": (70, -40)})
-        self.assertEqual((floor.stop(0, "EQ-01"), floor.stop(0, "EQ-02")), ((73, 40), (70, -13)))
-        for target, heading in (("EQ-01", 0), ("EQ-02", -90)):
+        agreed = ((((100, 0), (73, 0), 0), ((100, -100), (73, -100), 0)),
+                  (((130, 0), (103, 0), 0), ((0, 80), (27, 80), 180)))
+        self.assertEqual([s["number"] for s in floor.SCENES], [1, 2])
+        for number, places in enumerate(agreed):
+            for target, place in zip(("EQ-01", "EQ-02"), places):
+                self.assertEqual((floor.SCENES[number]["fronts"][target], floor.stop(number, target),
+                                  floor.facing(number, target)), place)
+        for number, target in ((n, t) for n in range(2) for t in ("EQ-01", "EQ-02")):
+            heading = floor.facing(number, target)
+            self.assertTrue(number == self.m.scene or self.m.choose_scene(number))
+            self.peer.layout(number)
             self.peer.fault(target)
             seen = []
             for _ in range(40):
                 self.step()
                 self.peer.move(1.2)
-                self.assertGreater(floor.room(*self.peer.place[:2], floor.solids(0)), 24)
+                self.assertGreater(floor.room(*self.peer.place[:2], floor.solids(number)), 24)
                 if self.m.active and self.m.stage == "REPAIRING":
                     seen.append(self.peer.place)
-            self.assertEqual(seen[-1], (*floor.stop(0, target), heading))
+            self.assertEqual(seen[-1], (*floor.stop(number, target), heading))
             self.assertEqual(self.peer.place, (0, 0, 0))
 
     def test_layout_stays_while_working(self):
         self.peer.fault("EQ-02")
         self.step(2)
+        self.assertFalse(self.m.choose_scene(1))
         self.assertFalse(self.m.choose_scene(2))
-        self.assertFalse(self.m.choose_scene(9))
         self.assertEqual(self.m.scene, 0)
 
     def test_every_route_keeps_clear(self):
         from central import floor
-        for number in range(4):
+        for number in range(2):
             for start in ("HOME", "EQ-01", "EQ-02"):
                 for goal in {"HOME", "EQ-01", "EQ-02"}-{start}:
                     way = floor.route(number, start, goal)
                     self.assertEqual((way[0], way[-1]), (floor.stop(number, start), floor.stop(number, goal)))
                     for a, b in zip(way[1:-2], way[2:-1]):
                         self.assertTrue(floor.clear(a, b, floor.solids(number)))
-        right = lambda n, *leg: [-y for x, y in floor.route(n, *leg)]
-        self.assertGreater(max(right(2, "HOME", "EQ-01")), 40)  # Around the right side.
-        self.assertLess(min(right(3, "HOME", "EQ-01")), -30)  # Around the left side.
-        self.assertLess(min(x for x, y in floor.route(1, "EQ-01", "EQ-02")), 65)  # Below obstacle A.
+        self.assertEqual([len(floor.solids(number)) for number in range(2)], [4, 4])
+        # From machine 1 to 2 the agreed way goes between machines 3 and 4 and around the outside of 3.
+        x, y = floor.SCENES[1]["others"]["3"]
+        way = floor.route(1, "EQ-01", "EQ-02")
+        self.assertTrue(all(a > x+floor.DEEP or b > y+floor.WIDE/2 for a, b in way))
+        self.assertTrue(all(floor.clear(a, b, floor.solids(1)) for a, b in zip(way, way[1:-1])))
 
     def test_real_eq01_beside_mock_agv(self):
         """Frames as the ESP32 sends them. Only its own NORMAL finishes the RESET task."""
@@ -360,6 +370,177 @@ class MockPeerTest(unittest.TestCase):
         self.peer.fault("EQ-02")
         self.until(lambda: self.actions.count("VERIFY") == 2)
         self.assertEqual(self.states()[0], ("EQ-02", "COMPLETED"))
+
+    def slow_agv(self, work, blocked, clean=True):
+        """A real, slow AGV cleans EQ-02 and then hides the window for a while. Returns the final state."""
+        self.peer.use_robot(False)
+        self.number = 0
+
+        def report(suffix, **fields):
+            data = dict(agv_id="AGV-01", execution_mode="SIMULATION", timestamp=stamp(self.peer.utc()), **fields)
+            self.m.receive("repair/agv/AGV-01/" + suffix, json.dumps(data).encode())
+            if suffix == "result":
+                self.peer.observe("repair/agv/AGV-01/result", json.dumps(data).encode())
+
+        def status(state, task=None, **more):
+            self.number += 1
+            report("status", boot_id="agv-1", sequence=self.number, mode="AUTO", state=state, task_id=task,
+                   current_area="HOME", **more)
+
+        def wait(seconds, state, task):
+            for _ in range(int(seconds/3)):
+                self.clock.advance(3)
+                self.peer.step()
+                status(state, task)
+                self.m.tick()
+        self.clock.advance(1)
+        report("availability", boot_id="agv-1", status="online")
+        status("IDLE")
+        self.peer.camera = "FAULT"
+        self.peer.fault("EQ-02")
+        self.peer.step()
+        self.m.tick()
+        job = self.m.active
+        task = job["task_id"]
+        self.clock.advance(1)
+        status("DISPATCHED", task, ack=dict(task_id=task, accepted=True, reason=None))
+        wait(work, "REPAIRING", task)
+        if self.m.active:
+            report("result", task_id=task, equipment_id="EQ-02", error_code="E202", result="SUCCESS", message="done")
+            wait(blocked, "VERIFYING", task)
+            if clean:
+                self.peer.camera = "NORMAL"
+            wait(6, "VERIFYING", task)
+        return self.states()[0][1]
+
+    def test_slow_real_agv_may_take_its_time(self):
+        self.assertEqual(self.slow_agv(3540, 3000), "COMPLETED")
+        self.assertEqual(self.m.stats()["done"], 1)
+
+    def test_real_agv_that_never_finishes_is_stopped(self):
+        self.assertEqual(self.slow_agv(3660, 0), "FAILED")
+        self.assertEqual((self.actions[-1], self.m.control), ("STOP", "HOLD"))
+
+    def test_window_that_stays_dirty_is_never_completed(self):
+        self.assertEqual(self.slow_agv(30, 600, clean=False), "DISPATCHED")  # Still open, not counted as done.
+        self.m.stop()
+        self.assertEqual(self.states()[0][1], "ABORTED")
+
+    def real_agv(self):
+        """Reports of a real AGV: every message also reaches the peer, as over the broker."""
+        self.peer.use_robot(False)
+        self.count = 0
+
+        def report(suffix, **fields):
+            topic = "repair/agv/AGV-01/" + suffix
+            payload = json.dumps(dict(agv_id="AGV-01", execution_mode="SIMULATION",
+                                      timestamp=stamp(self.peer.utc()), **fields)).encode()
+            self.m.receive(topic, payload)
+            if suffix == "result":
+                self.peer.observe(topic, payload)
+
+        def go(state, count=1, **more):
+            for _ in range(count):
+                self.clock.advance(1.2)
+                task = None if state == "IDLE" else self.m.active["task_id"]
+                self.peer.step()  # May already end the task.
+                self.count += 1
+                report("status", boot_id="agv-1", sequence=self.count, mode="AUTO", state=state, task_id=task,
+                       current_area="HOME", **more)
+                self.m.tick()
+
+        def accept():
+            go("DISPATCHED", ack=dict(task_id=self.m.active["task_id"], accepted=True, reason=None))
+
+        def success():
+            job = self.m.active
+            report("result", task_id=job["task_id"], equipment_id=job["equipment_id"], error_code=job["error_code"],
+                   result="SUCCESS", message="done")
+        self.clock.advance(1)
+        report("availability", boot_id="agv-1", status="online")
+        go("IDLE")
+        return go, accept, success
+
+    def test_automatic_dispatch_waits_for_the_first_job(self):
+        go, accept, success = self.real_agv()
+        self.peer.camera = "FAULT"
+        go("IDLE", 5)
+        self.assertEqual(self.states(), [])  # Off by default.
+        self.peer.camera = "NORMAL"
+        self.peer.auto = True
+        self.peer.fault("EQ-01")
+        go("IDLE")
+        self.assertEqual(self.m.active["equipment_id"], "EQ-01")
+        accept()
+        go("REPAIRING", 3)
+        self.peer.camera = "FAULT"
+        go("REPAIRING", 10)
+        self.assertEqual((self.m.active["equipment_id"], [t["equipment_id"] for t in self.m.queue]), ("EQ-01", ["EQ-02"]))
+        self.assertEqual(self.actions, ["RESET"])  # Nothing is sent during the first job.
+        success()
+        self.peer.faults.discard("EQ-01")  # The button was pressed.
+        go("VERIFYING")
+        self.assertEqual(self.actions, ["RESET", "VERIFY"])
+        go("IDLE", 2)
+        self.assertEqual((self.actions[-1], self.m.active["equipment_id"]), ("CLEAN", "EQ-02"))
+
+    def test_clean_look_halfway_does_not_complete(self):
+        go, accept, success = self.real_agv()
+        self.peer.auto = True
+        self.peer.camera = "FAULT"
+        go("IDLE", 2)
+        accept()
+        self.peer.camera = "NORMAL"
+        go("REPAIRING", 3)
+        self.peer.camera = "FAULT"  # Some dirt is left.
+        go("REPAIRING", 3)
+        success()
+        go("VERIFYING", 10)
+        self.assertEqual(self.m.stage, "VERIFYING")
+        self.peer.camera = "NORMAL"
+        go("VERIFYING")
+        self.assertEqual(self.states(), [("EQ-02", "COMPLETED")])
+        go("IDLE", 5)
+        self.assertEqual(self.actions, ["CLEAN", "VERIFY"])
+
+    def test_real_agv_comes_back_after_the_mock_one(self):
+        """12-24: real -> mock -> real while the AGV kept running. Central ignored it from then on."""
+        go, accept, success = self.real_agv()
+        self.assertEqual(self.m.boot, "agv-1")
+        online = lambda: self.m.receive("repair/agv/AGV-01/availability", json.dumps(dict(
+            agv_id="AGV-01", execution_mode="SIMULATION", timestamp=stamp(self.peer.utc()), boot_id="agv-1",
+            status="online")).encode())
+        self.peer.use_robot(True)
+        self.step(2)
+        online()  # Repeated every few seconds. It must not push the mock one out.
+        self.assertTrue(self.m.boot.startswith("mock-"))
+        self.peer.use_robot(False)
+        self.peer.fault("EQ-01")
+        self.assertIsNone(self.m.boot)
+        self.clock.advance(1)
+        online()
+        go("IDLE", 2)
+        self.assertEqual((self.m.boot, self.actions), ("agv-1", ["RESET"]))
+
+    def test_agv_clock_a_little_ahead(self):
+        frame = lambda ahead, **more: dict(timestamp=stamp(self.peer.utc()+ahead), **more)
+        self.assertTrue(self.m.fresh(frame(2, agv_id="AGV-01")))
+        self.assertFalse(self.m.fresh(frame(4, agv_id="AGV-01")))
+        self.assertFalse(self.m.fresh(frame(2)))  # Equipment decides the recovery, so its rule stays.
+
+    def test_no_new_dispatch_after_stop(self):
+        go, accept, success = self.real_agv()
+        self.peer.auto = True
+        self.peer.camera = "FAULT"
+        go("IDLE", 2)
+        accept()
+        self.m.stop()
+        go("IDLE", 5)
+        self.assertTrue(self.m.select("AUTO"))
+        go("IDLE", 5)
+        self.assertEqual(self.actions, ["CLEAN", "STOP"])  # The same dirt is not sent again by itself.
+        self.peer.use_robot(True)
+        self.assertFalse(self.peer.auto)
 
     def test_real_agv_takes_over_during_return(self):
         self.peer.scenario("clean")

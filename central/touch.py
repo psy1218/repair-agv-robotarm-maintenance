@@ -43,7 +43,7 @@ PHRASES = (
 STYLE = """
 QWidget {background:#0a1322;color:#eef5ff;font-size:15px;}
 QLabel {background:transparent;}
-QLabel#box,QPlainTextEdit,QTextBrowser {background:#14233a;border:1px solid #294261;
+QFrame#box,QPlainTextEdit,QTextBrowser {background:#14233a;border:1px solid #294261;
  border-radius:9px;padding:6px;}
 QTabWidget::pane {border:0;}
 QTabBar::tab, QPushButton {background:#1c304b;font-weight:bold;border:1px solid #2c4361;
@@ -59,6 +59,9 @@ QPushButton#home {background:#4a3a12;border-color:#ffce66;}
 QPushButton#home:disabled {background:#16263b;border-color:#2c4361;color:#9aacc4;}
 QPushButton#trial {background:#4a3a12;border-color:#ffce66;}
 QPushButton#trial:disabled {background:#16263b;border-color:#2c4361;color:#9aacc4;font-size:13px;}
+QPushButton#tile {background:#1c304b;}
+QPushButton#tile:pressed {background:#145ed4;border-color:#519aff;}
+QPushButton#tile:disabled {background:#111d30;border-color:#22344f;}
 QPushButton#record {background:#4a1a26;border-color:#ff737f;}
 QScrollBar:vertical {width:22px;}
 """
@@ -82,19 +85,6 @@ def local(value):
         return "—"
     utc = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
     return utc.astimezone().strftime("%m-%d %H:%M:%S")
-
-
-def readings(target, data):
-    """Sensor values in words. Unknown keys stay visible as they arrived."""
-    known = {key: lambda v, name=name, on=on, off=off: f"{name} {on if v else off}" for key, name, on, off in Detail.SIGNALS}
-    known["contamination"] = lambda v: f"오염도 {v}%"
-    for key, name, unit, digits, _ in FIELDS[target]:
-        known[key] = lambda v, name=name, unit=unit, digits=digits: f"{name} {v:.{digits}f}{unit} (모의)"
-    texts = []
-    for key, value in list(data.items())[:8]:
-        number = type(value) in (int, float)
-        texts.append(known[key](value) if key in known and number else f"{key} {value}"[:60])
-    return texts
 
 
 def label(box=False):
@@ -131,7 +121,7 @@ def look(m, target):
     source = m.sensor_source(target)
     fault = frame.get("status") == "FAULT"
     if source != "LIVE":
-        word, color, icon = {"STALE": "신호 끊김", "RETAIN": "저장된 값"}.get(source, "미수신"), GRAY, "?"
+        word, color, icon = {"STALE": "신호 끊김", "RETAIN": "신호 없음"}.get(source, "신호 없음"), GRAY, "?"
     elif not frame["sensor_valid"]:
         word, color, icon = "센서 무효", GOLD, "!"
     else:
@@ -234,7 +224,7 @@ class AgvPanel(Canvas):
             goal = task["equipment_id"]
             where = (goal + " 도착" if area == goal else where + "   →   " + goal) + "   ·   " + JOBS[TASKS[goal][1]]
         elif back:
-            where = "HOME으로 이동" + (" · 모의 AGV" if a["boot_id"].startswith("mock-") else "")
+            where = "HOME으로 이동" + (" · AGV (모의)" if a["boot_id"].startswith("mock-") else "")
         self.text(236, 6, w-236-(150 if task and m.acked else 292), 26, where, 15)
         rows = m.history()
         last = rows[0] if rows else {}
@@ -243,7 +233,9 @@ class AgvPanel(Canvas):
         elif m.wait_idle_until is not None:
             note, color = "복구 확인 · AGV 대기 복귀 중", BLUE
         elif task:
-            note = ("" if m.acked else "AGV 응답 대기 · ") + f"남은 시간 {max(0, int(m.deadline-m.clock()))}초"
+            note = ("" if m.acked else "AGV 응답 대기 · ") + "남은 시간 " + length(max(0, int(m.deadline-m.clock())))
+            if m.stage == "VERIFYING" and task["equipment_id"] == "EQ-02" and not m.boot.startswith("mock-"):
+                note = "창이 깨끗해질 때까지 기다리는 중"
             color = BLUE
         elif back:
             note, color = "HOME 도착 후 출동" if m.queue else "수리 완료", BLUE
@@ -553,7 +545,7 @@ class Detail(Canvas):
 class Map(Canvas):
     """Floor seen from above, to scale and with HOME at the bottom, as in the filming plan."""
     changed = QtCore.Signal(int)
-    LEGS = ("#22c08a", "#b18cff")
+    LEGS = ("#22c08a", "#b18cff", "#8a9bb5")  # To the first machine, to the second, back HOME.
 
     def __init__(self, model, look):
         super().__init__(model)
@@ -566,7 +558,7 @@ class Map(Canvas):
                 self.update()
 
     def spot(self, x, y):
-        return QtCore.QPointF(self.left+(floor.SIZE[3]-y)*self.k, self.top+(floor.SIZE[2]-x)*self.k)
+        return QtCore.QPointF(self.left+(self.size[3]-y)*self.k, self.top+(self.size[2]-x)*self.k)
 
     def area(self, x, y, dx, dy):
         return QtCore.QRectF(self.spot(x+dx, y+dy), self.spot(x, y))
@@ -593,30 +585,28 @@ class Map(Canvas):
 
     def ground(self, w, h, goal):
         m, p, s = self.m, self.p, floor.SCENES[self.m.scene]
-        x0, y0, x1, y1 = floor.SIZE
-        self.k = (h-12)/(x1-x0)
-        self.left, self.top = (w-(y1-y0)*self.k)/2, 6
+        x0, y0, x1, y1 = self.size = s["size"]
+        self.k = min((h-12)/(x1-x0), (w-12)/(y1-y0))
+        self.left, self.top = (w-(y1-y0)*self.k)/2, (h-(x1-x0)*self.k)/2
         p.setBrush(QtGui.QColor("#14233b"))
         p.setPen(QtGui.QPen(QtGui.QColor("#46618a"), 1.5))
         p.drawRect(self.area(x0, y0, x1-x0, y1-y0))
         p.setPen(QtGui.QPen(QtGui.QColor("#223654"), 1))
         for value in range(0, x1, 25):
             p.drawLine(self.spot(value, y0), self.spot(value, y1))
-        for value in range(-50, 51, 25):
+        for value in range(-(-y0//25)*25, y1, 25):
             p.drawLine(self.spot(x0, value), self.spot(x1, value))
         for key in s["goals"] + ((goal,) if goal and goal not in s["goals"] else ()):
             p.setBrush(QtGui.QColor("#1d3a63"))
             p.setPen(QtGui.QPen(QtGui.QColor(BLUE if key == goal else "#40659a"), 1.5))
             p.drawRect(self.area(*floor.lane(m.scene, key)))
-        stops = ("HOME",)+s["goals"] if goal in (None, *s["goals"]) else ("HOME", goal)
+        stops = ("HOME",)+s["goals"]+("HOME",) if goal in (None, *s["goals"]) else ("HOME", goal)
         for leg, color in zip(zip(stops, stops[1:]), self.LEGS):
             points = floor.route(m.scene, *leg)
             if points:
                 self.road(points, color)
-        for number, (x, y) in s["decor"].items():
+        for number, (x, y) in s["others"].items():
             self.block(self.area(x, y-floor.WIDE/2, floor.DEEP, floor.WIDE), number, "#52627a", "#7d8da6")
-        for letter, (x, y) in zip("ABC", s["blocks"]):
-            self.block(self.area(x-floor.DEEP/2, y-floor.WIDE/2, floor.DEEP, floor.WIDE), letter, "#d9761a", "#ffb066")
         self.block(self.area(-13, -15, 26, 30), "", "#0d1626", "#6985ab")
         self.name(self.spot(-9, 0), "HOME", 10, GRAY)
         for key in s["fronts"]:
@@ -662,7 +652,7 @@ class Map(Canvas):
             self.box(room.x(), 0, room.width(), 58, "#145ed4" if chosen else "#16263b" if locked else "#1c304b",
                      "#519aff" if chosen else "#2c4361")
             ink = INK if chosen or not locked else "#6f819b"
-            self.text(room.x(), 6, room.width(), 24, f"시나리오 {number+1}", 15, ink, True, Qt.AlignHCenter)
+            self.text(room.x(), 6, room.width(), 24, f'시나리오 {s["number"]}', 15, ink, True, Qt.AlignHCenter)
             self.text(room.x(), 30, room.width(), 20, s["name"], 12, ink, False, Qt.AlignHCenter)
 
         half, top = (side-8)/2, 66
@@ -686,19 +676,19 @@ class Map(Canvas):
         self.text(right+14, top+36, half-28, 30, state, 20, BLUE if live and task else INK, True)
         self.text(right+14, top+66, half-28, 24, ("목적지 설비 " + goal[-1] if goal else "목적지 없음") if live else "", 14, GRAY)
         self.text(right+14, top+104, half-28, 20, "이 시나리오의 순서", 12, GRAY)
-        order = " → ".join(["HOME"]+["설비 " + key[-1] for key in floor.SCENES[m.scene]["goals"]])
-        self.text(right+14, top+124, half-28, 24, order, 14, INK, True)
+        order = " → ".join(["설비 " + key[-1] for key in floor.SCENES[m.scene]["goals"]]+["HOME"])
+        self.text(right+14, top+124, half-28, 24, order, 13, INK, True)
 
         low = top+184
         self.box(x, low, side, h-low)
         cursor = x+14
-        for color, label in ((self.LEGS[0], "예상 경로"), ("#5aa9ff", "지나온 길"), ("#d9761a", "장애물"), ("#52627a", "3 컨베이어 · 4 포장기 (장식)")):
+        for color, label in tuple(zip(self.LEGS, ("설비 1로", "설비 2로", "HOME으로"))) + (("#5aa9ff", "지나온 길"),):
             p.setPen(Qt.NoPen)
             p.setBrush(QtGui.QColor(color))
             p.drawRoundedRect(QtCore.QRectF(cursor, low+17, 16, 8), 2, 2)
             self.text(cursor+22, low+10, 190, 22, label, 13, INK)
-            cursor += 190 if label.startswith("3") else 98 if len(label) > 3 else 82
-        self.text(x+14, low+36, side-28, 22, "실제 길은 AGV가 계산 · 바닥 150 × 200 cm · 한 칸 25 cm", 13, GRAY)
+            cursor += 112
+        self.text(x+14, low+36, side-28, 22, "회색 설비 3, 4는 신호 없는 모형 · 경로는 예상 · 한 칸 25 cm", 13, GRAY)
         self.text(x+14, low+60, side-28, 22, "이동이 끝나야 시나리오를 바꿀 수 있어요" if locked else
                   "설비를 옮기면 AGV의 목적지 좌표도 같이 바꾸세요", 13, GOLD)
 
@@ -707,13 +697,23 @@ class Factory(Canvas):
     """Isometric plant map with the layout chosen on the map page. Machines are drawn larger than they are.
 
     The AGV is drawn at the position it reported, or at its zone when it sends no position.
-    The dashed line is the expected way, not the driven one. Outlined machines are plans: no state, never counted."""
+    The dashed line is the expected way, not the driven one."""
     UNIT = 15  # Floor cm in one plan unit. Plan x grows to the right of the vehicle, plan y toward HOME.
 
     def __init__(self, model, open_detail):
         super().__init__(model, 200)
         self.open_detail, self.spots = open_detail, {}
         self.camera = None
+
+    def working(self):
+        return bool(self.m.active and self.m.active["equipment_id"] == "EQ-02")
+
+    def cleaned(self):
+        """The camera confirms a clean window, but the AGV has not finished its task. Display only."""
+        if not self.camera or not self.working():
+            return False
+        # The last confirmed verdict, as on the lamps: the AGV may pass the window on its way back.
+        return self.camera.card()["live"] and self.camera.feed.latest[1].get("last") == "NORMAL"
 
     def look(self, target):
         """EQ-02 follows its real camera when there is one. A mock fault stays visible and labelled."""
@@ -724,8 +724,10 @@ class Factory(Canvas):
                         else s["code"] if s["live"] and s["fault"] else "")
         card = self.camera.card()
         shown = dict(s, name="검사창 · 카메라", extra="")
-        if s["live"] and s["fault"] and not card["fault"]:
-            shown["extra"] = "모의 E202"
+        if self.cleaned():
+            shown.update(card, word="정상", color=GREEN, icon="✓", fault=False, extra="확인 중")  # The window is clean. Only the task is still open.
+        elif s["live"] and s["fault"] and not card["fault"]:
+            shown["extra"] = "E202" if self.working() else "모의 E202"
         else:
             shown.update(card)
             if card["value"] is not None:
@@ -748,17 +750,14 @@ class Factory(Canvas):
         self.p.setPen(QtGui.QPen(QtGui.QColor(edge), width, style) if edge else Qt.NoPen)
         self.p.drawPolygon(QtGui.QPolygonF([self.at(*point) for point in points]))
 
-    def block(self, x, y, dx, dy, z, base, color, ghost=False):
+    def block(self, x, y, dx, dy, z, base, color):
         """Visible faces of a box: toward +y, toward +x, and the top."""
         x2, y2, z2 = x+dx, y+dy, base+z
         faces = (((x, y2, base), (x2, y2, base), (x2, y2, z2), (x, y2, z2)),
                  ((x2, y, base), (x2, y2, base), (x2, y2, z2), (x2, y, z2)),
                  ((x, y, z2), (x2, y, z2), (x2, y2, z2), (x, y2, z2)))
         for face, shade in zip(faces, (150, 190, 100)):
-            if ghost:
-                self.shape(face, "#12203a", "#58708f", 1.2, Qt.DashLine)
-            else:
-                self.shape(face, QtGui.QColor(color).darker(shade).name(), "#0a1322", 1)
+            self.shape(face, QtGui.QColor(color).darker(shade).name(), "#0a1322", 1)
 
     def glow(self, point, radius, color, strength):
         shade = QtGui.QRadialGradient(point, radius)
@@ -777,7 +776,7 @@ class Factory(Canvas):
         alarm = s["live"] and s["fault"]
         dx, dy = 1.9, 1.2
         middle, front = self.plan(*floor.SCENES[self.m.scene]["fronts"][target])
-        if target in floor.SCENES[self.m.scene]["turned"]:
+        if floor.facing(self.m.scene, target):
             left, low, deep, wide = floor.body(self.m.scene, target)
             middle, front = self.plan(left+deep/2, low+wide/2)
             front += dy/2
@@ -823,7 +822,7 @@ class Factory(Canvas):
 
     def plan(self, x, y):
         """Floor cm to plan units, kept on the floor."""
-        far, left = floor.SIZE[2], floor.SIZE[3]
+        far, left = floor.SCENES[self.m.scene]["size"][2:]
         return max(.6, min(self.wide-.6, (left-y)/self.UNIT)), max(.6, min(self.long-.6, (far-x)/self.UNIT))
 
     def stop(self, key):
@@ -858,7 +857,7 @@ class Factory(Canvas):
         side = 178
         wide = w-side-8
         self.box(0, 0, wide, h, "#0d1829")
-        x0, y0, x1, y1 = floor.SIZE
+        x0, y0, x1, y1 = floor.SCENES[m.scene]["size"]
         self.long, self.wide = (x1-x0)/self.UNIT, (y1-y0)/self.UNIT
         both = self.long+self.wide
         self.b = (h-70)/both
@@ -890,21 +889,17 @@ class Factory(Canvas):
         # The card of the machine that stands farther left goes left, so that the lines never cross.
         order = sorted(TASKS, key=lambda key: self.at(*self.stop(key)).x())
         bodies, items = {}, []
-        for number, spot in scene["decor"].items():
-            items.append((self.plan(*spot), "decor", floor.DECOR[number]))
-        for spot in scene["blocks"]:
-            items.append((self.plan(*spot), "block", None))
+        for number, spot in scene["others"].items():
+            items.append((self.plan(*spot), "other", number))
         for target in TASKS:
             items.append((self.plan(*scene["fronts"][target]), "machine", target))
         if here:
             items.append((here, "agv", None))
         for (x, y), kind, name in sorted(items, key=lambda item: sum(item[0])):  # Far ones first.
-            if kind == "decor":
-                self.block(x-.6, y-.8, 1.2, .8, .8, 0, BOX, True)
-                spot = self.at(x, y-.4, .8)
-                self.text(spot.x()-45, spot.y()-9, 90, 18, name, 11, "#b4c4da", True, Qt.AlignHCenter)
-            elif kind == "block":
-                self.block(x-.6, y-.33, 1.2, .66, .55, 0, "#e8862c")
+            if kind == "other":  # A model without any signal: no state, no card.
+                self.block(x-.65, y-.9, 1.3, .9, 1.1, 0, "#66758c")
+                spot = self.at(x, y-.45, 1.1)
+                self.text(spot.x()-45, spot.y()-9, 90, 18, "설비 " + name, 11, "#e3eaf4", True, Qt.AlignHCenter)
             elif kind == "machine":
                 bodies[name] = self.machine(name, looks[name], pulse)
             else:
@@ -921,11 +916,7 @@ class Factory(Canvas):
             self.text(spot.x()-45, spot.y()+self.b*1.1, 90, 18, "AGV-01", 13, "#ffffff", True, Qt.AlignHCenter)
         if area != "HOME":
             self.text(home.x()-45, home.y()-9, 90, 18, "HOME", 12, INK, True, Qt.AlignHCenter)
-        self.p.setBrush(Qt.NoBrush)
-        self.p.setPen(QtGui.QPen(QtGui.QColor("#7f97b8"), 1.2, Qt.DashLine))
-        self.p.drawRect(QtCore.QRectF(11, h-35, 15, 10))
-        self.text(32, h-38, 150, 16, "확장 예정 (미연동)", 11, GRAY)
-        self.text(10, h-21, 170, 16, f"시나리오 {m.scene+1} · 경로는 예상", 11, GRAY)
+        self.text(10, h-21, 170, 16, f'시나리오 {scene["number"]} · 경로는 예상', 11, GRAY)
         if not here:
             self.text(wide-150, h-23, 140, 18, "AGV 홈 복귀 중" if homing(m) else "AGV 구역 사이" if live else "AGV 신호 대기", 12, GOLD, True, Qt.AlignRight)
 
@@ -937,6 +928,102 @@ class Factory(Canvas):
             self.box(wide+8, i*tall, side, tall-6)
             self.text(wide+20, i*tall, 80, tall-6, name, 13, GRAY)
             self.text(wide+90, i*tall, side-94, tall-6, value, 16 if len(value) > 5 else 24, INK, True, Qt.AlignRight)
+
+
+class Signals(Canvas):
+    """The AGV and the broker. The equipment has its own pages."""
+    def draw(self, w, h):
+        m, a = self.m, self.m.agv or {}
+        age = None
+        if a:
+            sent = datetime.strptime(a["timestamp"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+            age = max(0, int(m.utc()-sent.timestamp()))
+        live = bool(a and m.connected and m.fresh(a))
+        kind = robot(self.transport)
+        word = "홈 복귀 중" if homing(m) else WORDS.get(a.get("state"), "—")
+        shade = GREEN if a.get("state") == "IDLE" else RED if a.get("state") in ("FAILED", "ABORTED") else BLUE
+        order = "없음" if not m.active else "수락함" if m.acked else "응답 대기"
+        tall = (h-6)/2
+        self.card(0, w, tall, "AGV-01" + kind, "", word if live else "신호 없음", shade if live else RED,
+                  "" if age is None else f"{length(age)} 전 수신", GREEN if live else RED,
+                  (("현재 위치", (a.get("current_area") or "구역 사이") if live else "—"), ("명령", order)))
+        mode = {"AUTO": "자동", "MANUAL": "수동", "HOLD": "일시 정지"}[m.control]
+        self.card(tall+6, w, tall, "관제 서버", "MQTT 통신", "연결됨" if m.connected else "끊김",
+                  GREEN if m.connected else RED, f"끊김 {m.drops}회", GOLD if m.drops else GRAY,
+                  (("관제 모드", mode), ("대기 작업", " → ".join(t["equipment_id"] for t in m.queue) or "없음")))
+
+    transport = ""
+
+    def card(self, y, w, h, name, sub, word, color, side, shade, rows):
+        self.box(0, y, w, h, edge=RED if color == RED else EDGE)
+        self.text(14, y+7, w-120, 26, name, 17, INK, True)
+        self.text(w-114, y+7, 100, 26, sub, 13, GRAY, align=Qt.AlignRight)
+        self.p.setPen(Qt.NoPen)
+        self.p.setBrush(QtGui.QColor(color))
+        self.p.drawEllipse(QtCore.QPointF(22, y+51), 7, 7)
+        self.text(38, y+36, w-160, 30, word, 21, color, True)
+        self.text(w-134, y+36, 120, 30, side, 14, shade, True, Qt.AlignRight)
+        self.p.setPen(QtGui.QPen(QtGui.QColor(EDGE), 1))
+        self.p.drawLine(14, int(y+72), int(w-14), int(y+72))
+        step = (h-80)/len(rows)
+        for i, (key, value) in enumerate(rows):
+            self.text(14, y+75+i*step, 90, step, key, 15, GRAY)
+            self.text(104, y+75+i*step, w-118, step, value, 16, INK, True, Qt.AlignRight)
+
+
+class Job(Canvas):
+    def draw(self, w, h):
+        m, task = self.m, self.m.active
+        self.box(0, 0, w, h, edge=BLUE if task else EDGE)
+        self.text(14, 0, 56, h, "진행 중", 14, GRAY)
+        if task:
+            text = f'{task["equipment_id"]} {JOBS[TASKS[task["equipment_id"]][1]]}  ·  {WORDS.get(m.stage, m.stage)}'
+        else:
+            text = "복구 확인  ·  AGV 대기 복귀 중" if m.wait_idle_until is not None else "없음"
+        self.text(76, 0, w-(180 if task else 90), h, text, 17, INK if task else GRAY, True)
+        if task:
+            self.text(w-100, 0, 86, h, task["task_id"][:8], 13, GRAY, align=Qt.AlignRight)
+
+
+class Tile(W.QPushButton):
+    """A touch button with one short note under its name."""
+    def __init__(self, name, note):
+        super().__init__(name)
+        self.note, self.wait = note, ""
+        self.setObjectName("tile")
+        self.setSizePolicy(W.QSizePolicy.Expanding, W.QSizePolicy.Expanding)
+
+    def block(self, reason):
+        self.wait = reason
+        self.setEnabled(not reason)
+        self.update()
+
+    def paintEvent(self, event):
+        option = W.QStyleOptionButton()
+        self.initStyleOption(option)
+        name, option.text = option.text, ""
+        p = W.QStylePainter(self)
+        p.drawControl(W.QStyle.CE_PushButton, option)
+        h, on = self.height(), self.isEnabled()
+        for text, size, bold, y, tall, color in ((name, 19, True, h/2-31, 30, INK if on else "#7f93b0"),
+                                                 (self.wait or self.note, 14, False, h/2+3, 24, GRAY)):
+            font = QtGui.QFont(self.font())
+            font.setPixelSize(size)
+            font.setBold(bold)
+            p.setFont(font)
+            p.setPen(QtGui.QColor(color))
+            p.drawText(QtCore.QRect(4, int(y), self.width()-11, tall), int(Qt.AlignCenter), text)
+
+
+def robot(transport):
+    return next((kind for kind in (" (모의)", " (실물)") if "AGV" + kind in transport), "")
+
+
+def shade(line):
+    """Color of a log line, from the original text."""
+    if any(word in line for word in ("FAILED", "ABORTED", "disconnected", "timeout", "offline", "failed", "Rejected", "QUEUED", "실패")):
+        return RED
+    return GREEN if "COMPLETED" in line else BLUE
 
 
 class Pad(Canvas):
@@ -1165,21 +1252,57 @@ class Touch:
         records.addWidget(self.history, 1)
         self.version = None
 
-        detail = page(tabs, "상세 신호")
-        row = W.QHBoxLayout()
-        detail.addLayout(row, 1)
-        window.summary.setObjectName("box")
-        window.summary.setStyleSheet("font-size:13px")
-        window.summary.setAlignment(Qt.AlignTop)
-        window.summary.setSizePolicy(W.QSizePolicy.Ignored, W.QSizePolicy.Ignored)
-        row.addWidget(window.summary, 3)
-        window.events = W.QPlainTextEdit()
-        window.events.setReadOnly(True)
-        window.events.setStyleSheet("font-size:13px")
-        row.addWidget(window.events, 2)
+        self.signal_page = W.QWidget()
+        tabs.addTab(self.signal_page, "상세 신호")
+        row = W.QHBoxLayout(self.signal_page)
+        row.setContentsMargins(0, 6, 0, 0)
+        row.setSpacing(8)
+        left, right = W.QVBoxLayout(), W.QVBoxLayout()
+        for side, stretch in ((left, 3), (right, 5)):
+            side.setSpacing(6)
+            row.addLayout(side, stretch)
+        self.signals = self.paint(Signals(self.m, 240))
+        left.addWidget(self.signals, 1)
         close = W.QPushButton("관제 종료")
         close.clicked.connect(lambda checked=False: self.leave(window))
-        detail.addWidget(close)
+        left.addWidget(close)
+        right.addWidget(self.paint(Job(self.m, 48)))
+        window.events = W.QTextBrowser()
+        window.events.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        W.QScroller.grabGesture(window.events.viewport(), W.QScroller.TouchGesture)
+        frame = W.QFrame()
+        frame.setObjectName("box")
+        inside = W.QVBoxLayout(frame)
+        inside.setContentsMargins(8, 6, 4, 4)
+        inside.setSpacing(2)
+        title = W.QLabel(ink("실시간 기록", INK, 16) + "&nbsp;&nbsp;" + ink("최신이 위", GRAY, 13))
+        inside.addWidget(title)
+        window.events.setStyleSheet("QTextBrowser {border:0;background:transparent;}"
+            "QScrollBar:vertical {width:8px;border:0;background:transparent;}"
+            "QScrollBar::handle:vertical {background:#3a5678;border-radius:4px;min-height:30px;}"
+            "QScrollBar::add-line,QScrollBar::sub-line {height:0;}")
+        inside.addWidget(window.events, 1)
+        right.addWidget(frame, 1)
+        self.logged = None
+        self.hint = None  # The mock page puts a ready line here while nothing needs attention.
+
+    def show_log(self):
+        lines = tuple(self.m.log)
+        if lines == self.logged:
+            return
+        self.logged = lines
+        rows = []
+        for line in reversed(lines):
+            text, color = line[9:], shade(line)
+            if text.endswith(" QUEUED"):
+                target = text.split(" ")[0]
+                text = f"{target} 고장 {TASKS[target][0]} 접수"
+            rows.append(f'<tr><td width="4" bgcolor="{color}"></td><td width="78">{ink(line[:8], GRAY, 14)}</td>'
+                        f'<td>{ink(korean(text), INK if color == BLUE else color, 15)}</td></tr>')
+        bar = self.window.events.verticalScrollBar()
+        place = bar.value()
+        self.window.events.setHtml('<table width="100%" cellpadding="4" cellspacing="2">' + "".join(rows) + "</table>")
+        bar.setValue(place)
 
     def half(self, pad):
         """One page of manual control: the pad on the left, the rest on the right."""
@@ -1265,14 +1388,22 @@ class Touch:
             return "일시 정지  ·  원인: " + korean(m.hold_reason or "확인 필요") + wait, GOLD
         waiting = {t["equipment_id"] for t in m.queue}
         faults = []
+        cleaned = self.factory.cleaned()
         for target in TASKS:
             s = look(m, target)
+            if target == "EQ-02" and cleaned:
+                continue
             if s["live"] and s["fault"]:
                 active = m.active and m.active["equipment_id"] == target
                 faults.append(f'{target} {s["code"]} ' + ("처리 중" if active else "대기" if target in waiting else "미처리"))
             elif target == "EQ-02" and self.factory.camera and self.factory.camera.card()["fault"]:
                 faults.append("EQ-02 E202 카메라 감지")
-        return ("고장  ·  " + "  /  ".join(faults), RED) if faults else None
+        if faults:
+            return "고장  ·  " + "  /  ".join(faults), RED
+        if cleaned:
+            return "설비 2 창 깨끗함  ·  AGV가 작업을 마치면 완료", GREEN
+        silent = ["설비 " + target[-1] for target in m.cfg.get("external", ()) if m.sensor_source(target) != "LIVE"]
+        return (", ".join(silent) + " 신호 없음  ·  보드 전원과 Wi-Fi를 확인하세요", GOLD) if silent else None
 
     @staticmethod
     def camera_row(r):
@@ -1306,12 +1437,16 @@ class Touch:
             ink(mode, GOLD if m.control == "HOLD" else BLUE),
             datetime.now().strftime("%H:%M:%S")]
             + ([ink("●", "#ff3b4b", 14) + "&nbsp;" + ink(recorder.clock(), INK, 12)] if recorder and recorder.active else [])))
+        self.signals.transport = transport
+        self.show_log()
         if recorder:
             recorder.label()
         self.mark_mode()
         warning = self.warning()
-        self.alert.setText(escape(warning[0]) if warning else "")
-        self.alert.setStyleSheet(f"background:{warning[1]};color:{BG};border-radius:5px;padding:0 8px;"
+        hint = self.hint() if self.hint and not warning else ""
+        self.alert.setText(escape(warning[0] if warning else hint))
+        self.alert.setStyleSheet("background:#15304a;color:#a9d3ff;border-radius:5px;padding:0 8px;font-size:14px;"
+                                 "font-weight:bold" if hint else f"background:{warning[1]};color:{BG};border-radius:5px;padding:0 8px;"
                                  "font-size:14px;font-weight:bold" if warning else "")
         self.resume.setVisible(m.control == "HOLD" and m.connected)
         self.resume.setEnabled(bool(m.ready() and not m.active))

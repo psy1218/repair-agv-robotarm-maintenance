@@ -19,6 +19,7 @@ from common.mqtt import PREFIX, TOPICS, decode
 from simulator.equipment import Equipment
 
 COMMAND = PREFIX + "command"
+RESULT = PREFIX + "result"
 STAGES = ("DISPATCHED", "NAVIGATING", "DOCKING", "WORK_READY", "REPAIRING", "VERIFYING")
 WAIT, TRAVEL = 3, 3.6  # Seconds at the repaired equipment, then on the way HOME.
 FAULTS = dict(both=("EQ-02", "EQ-01"), reset=("EQ-01",), clean=("EQ-02",), noack=("EQ-02",),
@@ -41,6 +42,8 @@ class Peer:
         self.readings = Readings()
         self.faults, self.done = set(), set()
         self.robot = True  # False while the real AGV is connected.
+        self.auto = False  # Real AGV only: camera dirt is reported as a fault without a button.
+        self.cleaning = False  # The real AGV has a CLEAN command and has not reported SUCCESS yet.
         self.sequence = self.index = 0
         self.command, self.issue, self.area = None, "normal", "HOME"
         self.place, self.count = (0.0, 0.0, 0.0), 0
@@ -97,6 +100,7 @@ class Peer:
             self.boot, self.sequence, self.area = "mock-" + uuid4().hex[:8], 0, "HOME"
             self.place, self.count, self.goal, self.way = (0.0, 0.0, 0.0), 0, "HOME", []
         self.robot, self.command, self.verified, self.jog = mock, None, None, None
+        self.auto = self.cleaning = False  # Automatic dispatch is switched on again by a person.
 
     def layout(self, number):
         """Another floor plan starts with the robot at HOME."""
@@ -107,12 +111,15 @@ class Peer:
 
     def receive(self, payload, retained=False):
         data = decode(COMMAND, payload, "SIMULATION", retained)
-        if self.robot:
-            self.obey(data)
+        self.obey(data)
         return data["cmd_string"]
 
     def obey(self, data):
         action = data["cmd_string"]
+        if not self.robot:
+            if action in ("CLEAN", "RESET", "STOP", "ABORT", "VERIFY"):
+                self.cleaning = action == "CLEAN"
+            return  # The real AGV carries it out.
         self.turn()
         if action in ("STOP", "ABORT"):
             self.jog = None
@@ -157,23 +164,28 @@ class Peer:
     def observe(self, topic, payload, retained=False):
         """The mock robot cannot press a real button, so it watches the board instead."""
         data = decode(topic, payload, "SIMULATION", retained)
+        if topic == RESULT:
+            if not retained and data["equipment_id"] == "EQ-02":
+                self.cleaning = False
+            return
         if not retained and data["equipment_id"] in self.external and data["sensor_valid"]:
             self.boards[data["equipment_id"]] = data["status"]
 
     def follow(self):
         """EQ-02 follows the real camera. Dirt seen again during a task waits for the end of that task.
 
-        A picture alone never starts the real AGV: then a person has to press the fault button.
+        A picture alone starts the real AGV only while automatic dispatch is on. Otherwise a person presses the
+        fault button. A clean look halfway through its cleaning does not end the fault: more dirt may follow.
         """
         if self.camera == "FAULT":
             if "EQ-02" in self.faults:
                 self.watch = True
-            elif self.robot and (not self.command or self.command["equipment_id"] != "EQ-02"):
+            elif (self.robot or self.auto) and (not self.command or self.command["equipment_id"] != "EQ-02"):
                 if not self.command:
                     self.issue = "normal"
                 self.faults.add("EQ-02")
                 self.watch = True
-        elif self.watch:
+        elif self.watch and not self.cleaning:
             self.faults.discard("EQ-02")
             self.watch = False
 
@@ -272,7 +284,7 @@ def main():
         agv_id="AGV-01", execution_mode="SIMULATION", timestamp=stamp(time.time()),
         boot_id=peer.boot, status="offline")), 1, True)
     boards = ["repair/equipment/" + target + "/status" for target in args.external]
-    client.on_connect = lambda c, *_: c.subscribe([(topic, 1) for topic in [COMMAND] + boards])
+    client.on_connect = lambda c, *_: c.subscribe([(topic, 1) for topic in [COMMAND, RESULT] + boards])
     client.on_message = lambda c, u, m: inbox.put((m.topic, m.payload, m.retain))
     client.reconnect_delay_set(1, 5)
     client.connect_async("127.0.0.1", args.port, 15)
@@ -316,8 +328,11 @@ def main():
                     _, peer.camera, pct = name.split()
                     peer.pct = float(pct)
                     print(name, flush=True)
-                elif name in ("scene 0", "scene 1", "scene 2", "scene 3"):
+                elif name.startswith("scene ") and name[6:].isdigit():
                     peer.layout(int(name[6:]))
+                    print(name, flush=True)
+                elif name in ("auto on", "auto off"):
+                    peer.auto = name == "auto on" and not peer.robot
                     print(name, flush=True)
                 elif name in ("agv mock", "agv real"):
                     peer.use_robot(name == "agv mock")

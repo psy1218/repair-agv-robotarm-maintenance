@@ -45,9 +45,9 @@ class DemoTest(unittest.TestCase):
         self.assertEqual(self.m.active["equipment_id"], "EQ-01")
         self.assertEqual(self.m.queue[0]["equipment_id"], "EQ-02")
         self.step(6)
-        self.assertIn("센서 확인 중", self.window.summary.text())
+        self.assertEqual(self.m.stage, "VERIFYING")
         self.step()
-        self.assertIn("AGV 대기 복귀", self.window.summary.text())
+        self.assertIsNotNone(self.m.wait_idle_until)
         self.step(9)
         self.assertEqual(self.m.db.execute("SELECT COUNT(*) FROM events WHERE state='COMPLETED'").fetchone()[0], 2)
         self.assertTrue(self.m.ready())
@@ -73,7 +73,7 @@ class DemoTest(unittest.TestCase):
         self.assertFalse(self.m.equipment["EQ-02"]["sensor_valid"])
         self.click("상태 만료")
         self.step(10)
-        self.assertIn("신호 끊김", self.window.summary.text())
+        self.assertEqual(self.m.sensor_source("EQ-02"), "STALE")
 
     def test_controls(self):
         self.click("수동")
@@ -163,7 +163,7 @@ class DemoTest(unittest.TestCase):
     def test_real_equipment_button_asks_the_board(self):
         from types import SimpleNamespace
         from unittest.mock import Mock
-        from central.dashboard import Dashboard, QtWidgets as W, Signals
+        from central.dashboard import Dashboard, Signals
         from central.mock_devices import MockDevices
         window = Dashboard(self.m, Signals())
         self.addCleanup(window.close)
@@ -173,9 +173,9 @@ class DemoTest(unittest.TestCase):
         devices = MockDevices(window, dict(self.m.cfg),
                               lambda *args: asked.append(args) or SimpleNamespace(stdin=pipe))
         self.assertEqual(asked, [(1883, ["EQ-01"])])
-        states = {b.text()[:4]: b.isEnabled() for b in window.findChildren(W.QPushButton) if b.objectName() == "trial"}
-        self.assertEqual(states, {"설비 1": True, "설비 2": True, "AGV:": True})
-        button = next(b for b in window.findChildren(W.QPushButton) if b.text() == "설비 1 고장 발생 (실물 보드)")
+        notes = {b.text(): b.note for b in devices.faults.values()}
+        self.assertEqual(notes, {"설비 1 고장": "실물 보드", "설비 2 고장": "모의 신호"})
+        button = devices.faults["EQ-01"]
         devices.tell = Mock()
         board = self.m.equipment["EQ-01"]
         button.click()
@@ -236,6 +236,40 @@ class DemoTest(unittest.TestCase):
         see(status="NORMAL", pct=.2)
         self.assertEqual(pipe.write.call_args[0][0], "camera NORMAL 0.2\n")
 
+    def test_mock_page(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from central.dashboard import Dashboard, QtWidgets, Signals
+        from central.mock_devices import MockDevices
+        window = Dashboard(self.m, Signals())
+        self.addCleanup(window.close)
+        window.timer.stop()
+        pipe = Mock()
+        devices = MockDevices(window, dict(self.m.cfg), lambda *args: SimpleNamespace(stdin=pipe))
+        tiles = {b.text(): b for b in devices.page.findChildren(QtWidgets.QPushButton)}
+        self.assertEqual(list(tiles), ["설비 1 고장", "설비 2 고장", "동시 고장", "작업 실패", "AGV 연결 끊김",
+                                       "센서 복구 실패", "전체 정상으로", "AGV (모의)", "카메라 자동 출동",
+                                       "화면 녹화 시작"])
+        self.assertEqual(devices.hint(), "")  # Only on its own page.
+        window.touch.tabs.setCurrentWidget(devices.page)
+        self.assertIn("준비됨", devices.hint())
+        for name, sent in (("동시 고장", "both"), ("작업 실패", "failed"), ("AGV 연결 끊김", "offline"),
+                           ("센서 복구 실패", "unresolved"), ("전체 정상으로", "normal")):
+            tiles[name].click()
+            self.assertEqual(pipe.write.call_args[0][0], sent + "\n")
+        self.click("E201")
+        devices.mark()
+        window.touch.tabs.setCurrentWidget(devices.page)  # A scenario shows the factory page.
+        self.assertIn("작업 중", devices.hint())
+        self.assertFalse(any(tiles[name].isEnabled() for name in ("동시 고장", "작업 실패", "전체 정상으로", "AGV (모의)")))
+        self.assertTrue(tiles["화면 녹화 시작"].isEnabled())
+
+    def test_log_colors(self):
+        from central.touch import shade, BLUE, GREEN, RED
+        for line, color in (("EQ-01 QUEUED", RED), ("EQ-01 COMPLETED 1", GREEN), ("EQ-01 FAILED 1", RED),
+                            ("AGV offline", RED), ("MQTT disconnected", RED), ("MQTT connected", BLUE), ("ACK", BLUE)):
+            self.assertEqual(shade(line), color, line)
+
     def test_agv_switch(self):
         from types import SimpleNamespace
         from unittest.mock import Mock
@@ -256,6 +290,43 @@ class DemoTest(unittest.TestCase):
         self.click("E201")  # Never swap robots during a task.
         devices.change_agv()
         self.assertEqual((pipe.write.call_count, devices.real_agv), (1, True))
+
+    def test_automatic_dispatch_switch(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from central.dashboard import Dashboard, Signals
+        from central.mock_devices import MockDevices
+        window = Dashboard(self.m, Signals())
+        self.addCleanup(window.close)
+        window.timer.stop()
+        pipe = Mock()
+        devices = MockDevices(window, dict(self.m.cfg), lambda *args: SimpleNamespace(stdin=pipe))
+        devices.confirm = Mock(return_value=True)
+        devices.mark()
+        self.assertFalse(devices.follow.isEnabled())  # The mock AGV always follows the camera.
+        devices.change_auto()
+        pipe.write.assert_not_called()
+        devices.change_agv()
+        devices.mark()
+        self.assertTrue(devices.follow.isEnabled())
+        self.assertFalse(devices.auto)
+        devices.confirm.return_value = False
+        devices.follow.click()
+        self.assertEqual((pipe.write.call_count, devices.auto), (1, False))
+        devices.confirm.return_value = True
+        devices.follow.click()
+        self.assertEqual((pipe.write.call_args[0][0], devices.auto), ("auto on\n", True))
+        self.assertIn("자동 출동", window.transport)
+        self.click("E201")  # Off works at any moment, without a question.
+        devices.confirm.reset_mock()
+        devices.follow.click()
+        self.assertEqual((pipe.write.call_args[0][0], devices.auto), ("auto off\n", False))
+        devices.confirm.assert_not_called()
+        self.step(20)
+        devices.follow.click()
+        devices.change_agv()  # Back to the mock AGV, then real again: off.
+        devices.change_agv()
+        self.assertEqual((devices.real_agv, devices.auto), (True, False))
 
     def test_detail_values(self):
         touch = self.window.touch
@@ -308,6 +379,13 @@ class DemoTest(unittest.TestCase):
         self.assertIn("통신 끊김", touch.alert.text())
         self.assertFalse(touch.resume.isVisible())
 
+    def test_silent_board_is_announced(self):
+        touch = self.window.touch
+        self.assertIsNone(touch.warning())
+        self.m.cfg["external"] = ["EQ-01"]
+        self.m.equipment.pop("EQ-01", None)
+        self.assertIn("설비 1 신호 없음", touch.warning()[0])
+
     def test_layout_buttons_reach_the_mock_robot(self):
         import io
         from types import SimpleNamespace
@@ -325,14 +403,14 @@ class DemoTest(unittest.TestCase):
             view.mouseReleaseEvent(QtGui.QMouseEvent(QtCore.QEvent.MouseButtonRelease, spot, spot, left, left,
                                                      QtCore.Qt.NoModifier))
         self.window.model.moving = lambda: False
-        for number in (0, 1, 2, 3):
+        for number in (0, 1):
             tap(number)
             self.assertEqual(self.window.model.scene, number)
             view.grab()
             self.window.touch.factory.grab()
         self.window.model.moving = lambda: True
         tap(0)
-        self.assertEqual((self.window.model.scene, pipe.stdin.getvalue()), (3, "scene 1\nscene 2\nscene 3\n"))
+        self.assertEqual((self.window.model.scene, pipe.stdin.getvalue()), (1, "scene 1\n"))
 
     def test_factory_opens_only_live_equipment(self):
         from central import floor
@@ -357,9 +435,7 @@ class DemoTest(unittest.TestCase):
         for target, areas in plant.spots.items():
             for area in areas:
                 self.assertIs(tap(area.center().x(), area.center().y()), touch.details[target])
-        for place in floor.SCENES[0]["decor"].values():
-            spot = plant.at(*plant.plan(*place), .3)
-            self.assertEqual(touch.tabs.indexOf(tap(spot.x(), spot.y())), 0)
+        self.assertEqual(touch.tabs.indexOf(tap(300, plant.height()-8)), 0)  # Bare floor.
 
     def test_pad_geometry(self):
         pad = self.window.touch.pad

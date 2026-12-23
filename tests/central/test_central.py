@@ -18,6 +18,7 @@ class TestCentral(unittest.TestCase):
         self.utc = lambda: 1797750000 + self.clock()
         self.sent = []
         self.cfg = json.loads(Path("central/config.example.json").read_text(encoding="utf8"))
+        del self.cfg["real_task_sec"], self.cfg["real_verify_sec"]  # Checked in test_mock_peer.
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.db = str(Path(tmp.name) / "test.db")
