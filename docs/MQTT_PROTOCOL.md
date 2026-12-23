@@ -35,3 +35,27 @@ AGENTS.md의 토픽, QoS, retain과 JSON 외부 규격은 유지한다. agv/mqtt
 navigation_id, motion_epoch, updated_at은 내부 전용이다. 외부 UTC timestamp와 혼용하지 않는다. 내부 accepted는 이동 접수이며 중앙 작업 성공으로 해석하지 않는다. VERIFIED 처리는 중앙의 센서 검증 결정만 사용한다. 설비별 유효 NORMAL, 작업 시작 이후 측정, boot_id와 sequence, 시각과 센서 유효성을 중앙에서 대조한다. 오래된 retain 및 다른 작업 결과를 거부한다.
 
 실제 연결 시 수신 계층이 명령 대상, 만료, 재전송, 재부팅 후 중복을 먼저 검사한다. STOP과 ABORT는 일반 큐보다 우선 처리하고 연결 상실은 on_disconnect로 전달한다. 중앙 검증 회신과 ACK는 위 기존 토픽을 사용한다.
+
+### 수동 팔 명령 (CR-04-003)
+
+| cmd_string | 관절 | 부호 |
+|---|---|---|
+| ARM_LEFT / ARM_RIGHT | base (ID 1) | + / - |
+| ARM_UP / ARM_DOWN | shoulder (ID 2) | + / - |
+| ARM_FORWARD / ARM_BACKWARD | elbow (ID 3) | + / - |
+| GRIP_OPEN / GRIP_CLOSE | gripper (ID 4) | + / - |
+| ARM_HOME | ID 1~4 | 모두 0도 |
+
+- 형식은 수동 이동과 같다. 관제는 누를 때 한 번 보내고 놓으면 STOP을 보낸다. AGV는 STOP을 받거나 한 번에 최대 2초가 지나면 스스로 멈춘다. ARM_HOME은 0도에 도달하면 끝나며 STOP으로 중단한다.
+- AGV는 IDLE이고 베이스 정지가 확인된 때만 실행한다. 팔이 움직이는 동안 status를 mode=MANUAL, state=REPAIRING, task_id=null로 보내고 베이스 이동을 거부한다. 끝나면 IDLE로 돌아간다.
+- 0도는 공식 SDK의 중립값(원시 512)이다. 카메라 기울기(ID 5)는 움직이지 않는다. 실제 관절의 회전 부호, 안전 범위, 0도 복귀 경로는 HARDWARE_NOT_TESTED다.
+
+### telemetry.sensor_data (CR-04-003)
+
+| 필드 | 뜻 |
+|---|---|
+| x_cm, y_cm | HOME에 놓은 AGV 중심이 (0, 0). 출발할 때 앞이 +x, 왼쪽이 +y |
+| heading_deg | 출발 방향 0, 왼쪽 회전 +, -180~180. 모르면 생략 |
+| arm_deg | 선택. {base, shoulder, elbow, gripper} 각도 |
+
+초당 2회 보낸다. 위치를 모르면 sensor_valid=false다. 화면 표시용이며 도착, 도킹, 정지의 근거로 쓰지 않는다.

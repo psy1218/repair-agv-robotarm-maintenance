@@ -15,7 +15,7 @@ if systemctl --user is-active --quiet repair-lcd; then
     systemctl --user stop repair-lcd
 fi
 systemd-run --user --collect --unit="repair-lcd" --working-directory="$PWD" /bin/bash "$PWD/central/lcd.sh" "$mode"
-sleep 5
+sleep 7
 journalctl --user -u repair-lcd --no-pager -n 15 || true
 systemctl --user is-active repair-lcd
 if test -s central/build/lcd.png; then

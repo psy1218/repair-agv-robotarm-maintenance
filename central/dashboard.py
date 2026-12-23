@@ -74,30 +74,39 @@ class Dashboard(QtWidgets.QWidget):
     def refresh(self):
         m = self.model
         m.tick()
+        from central.touch import NAMES, WORDS, korean, local, readings
         a = m.agv or m.retained.get(PREFIX + "status", {})
-        availability = m.retained.get(PREFIX + "availability", {}).get("status", "-")
+        live = bool(m.agv and m.fresh(a))
+        gap = "  ·  "
         lines = [
-            "{} {}    AGV {}    중앙 제어 {}".format(self.transport,
-                "연결" if m.connected else "끊김", m.boot or "실시간 연결 대기 (retain {})".format(availability),
-                m.control),
-            "AGV-01    {}    {}    {}    {}".format(
-                a.get("mode", "-"), a.get("current_area", "-"), a.get("state", "-"),
-                "LIVE" if m.agv and m.fresh(a) else "미확인"),
+            "통신    " + gap.join(["연결" if m.connected else "끊김",
+                                  "관제 모드 " + {"AUTO": "자동", "MANUAL": "수동", "HOLD": "일시 정지"}[m.control]]),
+            "AGV-01    " + gap.join(["실시간" if live else "미확인", WORDS.get(a.get("state"), "—"),
+                                     "위치 " + (a.get("current_area") or "—"),
+                                     "접속 번호 " + m.boot if m.boot else "실시간 연결 대기"]),
         ]
+        sources = dict(LIVE="실시간", STALE="신호 끊김", RETAIN="저장된 값", UNKNOWN="미수신")
         for target in TASKS:
             frame = m.equipment.get(target) or m.retained.get("repair/equipment/" + target + "/status", {})
-            lines.append("{}    {}    {}    유효 {}    {}    수신 {}".format(
-                target, m.sensor_source(target), frame.get("status", "-"), frame.get("sensor_valid", "-"),
-                str(frame.get("sensor_data", {}))[:100], m.received.get(target, "실시간 수신 대기")))
-        task = "VERIFY 발행 · AGV IDLE 대기" if m.wait_idle_until is not None else "-"
+            valid = {True: "센서 유효", False: "센서 무효"}.get(frame.get("sensor_valid"), "센서 미확인")
+            text = f"{target} {NAMES[target]}    " + gap.join(
+                [sources[m.sensor_source(target)], WORDS.get(frame.get("status"), "—"), valid])
+            values = readings(target, frame.get("sensor_data", {}))
+            if values:
+                text += "\n" + gap.join(values)
+            text += "\n마지막 수신 " + local(m.received.get(target))
+            if target == "EQ-02" and self.touch.factory.camera:
+                text += gap + "실제 카메라 판정은 설비 2 탭"
+            lines.append(text)
+        task = "없음"
+        if m.wait_idle_until is not None:
+            task = "검증 완료" + gap + "AGV 대기 복귀 확인 중"
         if m.active:
-            task = "{} {} {} {}".format(m.active["equipment_id"], m.active["task_id"][:8],
-                                        m.stage, "ACK 확인" if m.acked else "ACK 대기")
-        lines.append("작업    " + task)
-        lines.append("대기    " + " → ".join(t["equipment_id"] for t in m.queue))
+            task = gap.join([m.active["equipment_id"], WORDS.get(m.stage, m.stage), "AGV 수락" if m.acked else "AGV 응답 대기",
+                             "번호 " + m.active["task_id"][:8]])
+        lines.append("진행 중 작업    " + task + "\n대기 작업    " + (" → ".join(t["equipment_id"] for t in m.queue) or "없음"))
         self.summary.setText("\n\n".join(lines))
         self.touch.update(self.transport)
-        from central.touch import korean
         log = "\n".join(line[:9] + korean(line[9:]) for line in reversed(m.log))
         if self.events.toPlainText() != log:
             self.events.setPlainText(log)

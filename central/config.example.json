@@ -4,17 +4,10 @@
   "execution_mode": "SIMULATION",
   "priority": {"E201": 1},
   "camera": "172.20.10.2:8770",
+  "external": ["EQ-01"],
   "contamination_key": "contamination",
-  "zones": {
-    "빨강": {"area": "HOME", "center_mm": [150, 682]},
-    "파랑": {"area": "EQ-01", "center_mm": [150, 327]},
-    "보라": {"area": null, "center_mm": [325, 150]},
-    "초록": {"area": null, "center_mm": [670, 150]},
-    "주황": {"area": "EQ-02", "center_mm": [836, 495]},
-    "노랑": {"area": null, "center_mm": [495, 836]}
-  },
   "fresh_sec": 10,
   "ack_sec": 5,
-  "task_sec": 120,
+  "task_sec": 300,
   "verify_sec": 10
 }

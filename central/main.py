@@ -44,14 +44,14 @@ def main():
     if args.capture:
         QtCore.QTimer.singleShot(3000, lambda: window.grab().save(str(args.capture)))
         if feed:
-            # The settings page keeps its real LCD size only while it is on screen.
+            # The page keeps its real LCD size only while it is on screen.
             def capture_camera():
-                window.camera_button.click()
-                QtCore.QTimer.singleShot(400, save_camera)
+                window.detail_button.click()
+                QtCore.QTimer.singleShot(1500, save_camera)
 
             def save_camera():
                 window.grab().save(str(args.capture.with_name("camera.png")))
-                window.camera_page.back()
+                window.camera_detail.leave()
             QtCore.QTimer.singleShot(3200, capture_camera)
     try:
         return (app.exec if hasattr(app, "exec") else app.exec_)()
@@ -60,6 +60,7 @@ def main():
             window.recorder.stop()
         if feed:
             feed.close()
+            window.camera_detail_feed.close()
         if devices:
             devices.close()
         if viewer:

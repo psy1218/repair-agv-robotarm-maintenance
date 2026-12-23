@@ -1,3 +1,13 @@
+# CR-04-003 · 2026-12-23 · 팔 수동 명령과 AGV 위치
+
+- 이유: 관제 LCD에서 팔과 그리퍼를 수동으로 움직이고, AGV가 계산한 현재 위치를 맵에 표시한다.
+- 기존: manual cmd_string은 FORWARD/BACKWARD/LEFT/RIGHT만 허용. telemetry.sensor_data는 내용이 정해지지 않은 객체.
+- 신규: manual cmd_string에 ARM_LEFT/RIGHT/UP/DOWN/FORWARD/BACKWARD, GRIP_OPEN/CLOSE, ARM_HOME을 추가한다. telemetry.sensor_data의 선택 필드로 x_cm, y_cm, heading_deg, arm_deg를 정한다. 의미는 [MQTT 계약](MQTT_PROTOCOL.md)을 따른다.
+- 영향: common/messages.schema.json, 중앙 scheduler·touch·mock_peer, AGV 수신부(미구현). 토픽, QoS, retain, 필수 필드는 그대로다.
+- 호환성: 기존 메시지는 모두 유효하다. 구형 스키마를 쓰는 AGV는 새 명령을 거절하므로 팔이 움직이지 않는다.
+- 승인: 2026-12-23 사용자 승인(팔 수동 명령). 위치 형식은 정인 님이 전달한 기준이다. 03·05 구현 리뷰는 대기.
+- 시험: tests/integration/test_wire.py, tests/central/. 실제 팔은 HARDWARE_NOT_TESTED이며 REAL 구동 차단을 유지한다.
+
 # CR-04-001 · 2026-12-20
 
 ## 후속 CR-04-002 · 병렬 개발 기준

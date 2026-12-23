@@ -270,7 +270,16 @@
             "FORWARD",
             "BACKWARD",
             "LEFT",
-            "RIGHT"
+            "RIGHT",
+            "ARM_LEFT",
+            "ARM_RIGHT",
+            "ARM_UP",
+            "ARM_DOWN",
+            "ARM_FORWARD",
+            "ARM_BACKWARD",
+            "GRIP_OPEN",
+            "GRIP_CLOSE",
+            "ARM_HOME"
           ]
         }
       },
