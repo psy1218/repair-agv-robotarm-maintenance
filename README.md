@@ -6,7 +6,7 @@
 
 SSAFY 16기 서울 20반 임베디드 관통 프로젝트 · 2026년 11월 ~ 12월
 
-**[▶ 시연 영상 보기](https://youtu.be/NOznszkJdnY)**
+**[▶ 시연 영상 보기](https://youtu.be/NOznszkJdnY)** · **[발표 자료 보기 (PDF, 47쪽)](docs/presentation/RE-PAIR_final_presentation.pdf)** · [원본 내려받기](https://github.com/psy1218/repair-agv-robotarm-maintenance/releases/tag/v1.0)
 
 ![설비 1과 설비 2, 장애물, 로봇을 놓은 시연 공간](docs/images/layout1.jpg)
 
