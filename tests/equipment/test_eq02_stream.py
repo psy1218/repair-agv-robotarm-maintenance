@@ -39,6 +39,24 @@ class StreamTest(unittest.TestCase):
         self.assertLess(abs(int(image[180, 20, 2])-180), 6)
         self.assertEqual(int(self.frame.min()), 180)
 
+    def test_detail_pictures(self):
+        self.mask[300:400, 300:400] = 255
+        self.server.put(self.frame, self.mask, self.cfg, dict(self.result, measured=True, motion_pct=.1), time.monotonic())
+        reply, body = self.get("/detail?after=-1")
+        info = json.loads(reply.getheader("X-Frame"))
+        image = cv.imdecode(np.frombuffer(body, np.uint8), 1)
+        self.assertEqual((reply.status, len(info["tiles"]), image.shape), (200, 4, (720, 1280, 3)))
+
+        def at(tile, x, y):
+            left, top, wide, high = info["tiles"][tile]
+            return list(map(int, image[top+int(y/670*high), left+int(x/760*wide)]))
+        self.assertGreater(min(at(2, 350, 350)), 240)
+        self.assertLess(max(at(2, 100, 100)), 15)
+        self.assertGreater(at(3, 350, 350)[2]-at(3, 350, 350)[0], 120)
+        self.assertLess(abs(at(1, 350, 350)[2]-180), 6)
+        self.server.put(self.frame, self.mask*0, self.cfg, dict(self.result, measured=False), time.monotonic())
+        self.assertEqual(self.get("/detail?after=1")[0].status, 200)
+
     def test_only_newest_frame(self):
         for i in range(5):
             self.server.put(self.frame, self.mask, self.cfg, self.result, time.monotonic()-.05)

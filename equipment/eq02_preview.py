@@ -11,6 +11,7 @@ import cv2
 
 TITLE = "RE:PAIR | EQ-02"
 SIZE = (1280, 720)
+UPSIDE_DOWN = True  # The camera hangs upside down since 12-23 evening. False when it is mounted upright again.
 FIELDS = ("SensorTimestamp", "ExposureTime", "AnalogueGain", "ColourGains",
           "LensPosition", "AfState", "FrameDuration", "ScalerCrop")
 
@@ -40,7 +41,9 @@ def capture(cam, previous):
         if previous is not None and stamp <= previous:
             raise RuntimeError("Repeated or out-of-order camera timestamp")
         # Picamera2 RGB888 arrays are in OpenCV BGR order.
-        return request.make_array("main").copy(), metadata
+        image = request.make_array("main")
+        # A half turn, not a mirror: left and right stay true.
+        return (image[::-1, ::-1] if UPSIDE_DOWN else image).copy(), metadata
     finally:
         request.release()
 

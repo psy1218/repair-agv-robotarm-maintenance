@@ -21,7 +21,7 @@ def boottime():
     return time.clock_gettime(time.CLOCK_BOOTTIME)
 
 
-def render(frame, mask, roi, quality=80):
+def render(frame, mask, roi, quality=80, center=None):
     """Shrink first, then tint the mask red and outline the inspected region."""
     x, y, w, h = roi
     kx, ky = WIDTH/frame.shape[1], HEIGHT/frame.shape[0]
@@ -32,10 +32,41 @@ def render(frame, mask, roi, quality=80):
     part = out[top:bottom, left:right]
     part[small] = (part[small]*.27 + np.array((0, 0, 255))*.73).astype(np.uint8)
     cv.rectangle(out, (left, top), (right-1, bottom-1), (60, 220, 200), 1)
+    if center:  # Ink counts only in here.
+        a, b, c, d = center
+        cv.rectangle(out, (round(a*kx), round(b*ky)), (round((a+c)*kx)-1, round((b+d)*ky)-1), (255, 190, 90), 2)
     ok, data = cv.imencode(".jpg", out, [cv.IMWRITE_JPEG_QUALITY, quality])
     if not ok:
         raise IOError("JPEG encoding failed")
     return data.tobytes()
+
+
+def render_detail(frame, mask, roi, measured, quality=80):
+    """Original, inspected area, mask and overlay in one picture, so all four show the same moment."""
+    x, y, w, h = roi
+    crop = frame[y:y+h, x:x+w]
+    k = min(WIDTH/w, HEIGHT/h)
+    size = max(1, round(w*k)), max(1, round(h*k))
+    small = cv.resize(crop, size, interpolation=cv.INTER_AREA)
+    marks = cv.resize(mask, size, interpolation=cv.INTER_AREA) >= 64
+    overlay = small.copy()
+    if measured:
+        overlay = cv.addWeighted(small, .80, np.full_like(small, (35, 165, 45)), .20, 0)
+        overlay[marks] = (small[marks]*.27 + np.array((0, 0, 255))*.73).astype(np.uint8)
+    whole = cv.resize(frame, (WIDTH, HEIGHT), interpolation=cv.INTER_AREA)
+    kx, ky = WIDTH/frame.shape[1], HEIGHT/frame.shape[0]
+    cv.rectangle(whole, (round(x*kx), round(y*ky)), (round((x+w)*kx)-1, round((y+h)*ky)-1), (60, 220, 200), 2)
+    out = np.zeros((2*HEIGHT, 2*WIDTH, 3), np.uint8)
+    tiles = []
+    for i, picture in enumerate((whole, small, cv.cvtColor(marks.astype(np.uint8)*255, cv.COLOR_GRAY2BGR), overlay)):
+        left, top = (i % 2)*WIDTH, (i//2)*HEIGHT
+        high, wide = picture.shape[:2]
+        out[top:top+high, left:left+wide] = picture
+        tiles.append([left, top, wide, high])
+    ok, data = cv.imencode(".jpg", out, [cv.IMWRITE_JPEG_QUALITY, quality])
+    if not ok:
+        raise IOError("JPEG encoding failed")
+    return data.tobytes(), tiles
 
 
 class Command:
@@ -93,7 +124,7 @@ class Handler(BaseHTTPRequestHandler):
             small = cv.resize(image, (WIDTH, HEIGHT), interpolation=cv.INTER_AREA)
             self.reply(cv.imencode(".jpg", small)[1].tobytes(), "image/jpeg")
             return
-        if url.path != "/frame":
+        if url.path not in ("/frame", "/detail"):
             self.send_error(404)
             return
         try:
@@ -106,8 +137,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(204)
             self.end_headers()
             return
-        seq, frame, mask, roi, info, stamp = item
-        body = render(frame, mask, roi)
+        seq, frame, mask, roi, info, stamp, center = item
+        if url.path == "/detail":
+            body, tiles = render_detail(frame, mask, roi, info["measured"])
+            info = dict(info, tiles=tiles)
+        else:
+            body = render(frame, mask, roi, center=center)
         # Durations only. The two Pi clocks are never compared.
         info = dict(info, seq=seq, age=self.server.clock()-stamp, hold=time.monotonic()-begin)
         self.send_response(200)
@@ -167,11 +202,12 @@ class Stream(ThreadingHTTPServer):
 
     def put(self, frame, mask, cfg, result, stamp, setup=None):
         """Called by the detector loop. Stores references only; encoding runs in the viewer's thread."""
-        info = {key: result.get(key) for key in ("status", "reason", "last", "count", "fps", "sensor_valid", "live_pct")}
+        info = {key: result.get(key) for key in ("status", "reason", "last", "count", "fps", "sensor_valid", "live_pct",
+                                               "measured", "motion_pct")}
         info.update(pct=result.get("contamination", result.get("sample_pct")), confirm=cfg["confirm"], setup=setup)
         with self.fresh:
             self.seq += 1
-            self.item = (self.seq, frame, mask, tuple(cfg["roi"]), info, stamp)
+            self.item = (self.seq, frame, mask, tuple(cfg["roi"]), info, stamp, cfg.get("center"))
             self.fresh.notify_all()
 
     def newest(self, after, wait=.7):

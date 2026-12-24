@@ -31,6 +31,15 @@ class PreviewTest(unittest.TestCase):
             preview.capture(self.cam, 123)
         self.req.release.assert_called_once()
 
+    def test_upside_down_camera(self):
+        self.image[0, 0] = 200  # Top left on the sensor is bottom right in the room.
+        with patch.object(preview, "UPSIDE_DOWN", True):
+            turned, _ = preview.capture(self.cam, None)
+        self.assertEqual((turned[719, 1279].tolist(), turned[0, 0].tolist()), ([200]*3, [12, 34, 56]))
+        self.assertTrue(turned.flags["C_CONTIGUOUS"])
+        with patch.object(preview, "UPSIDE_DOWN", False):
+            np.testing.assert_array_equal(preview.capture(self.cam, None)[0], self.image)
+
     def test_snapshot(self):
         with tempfile.TemporaryDirectory() as folder:
             args = Namespace(info=False, once=True, bridge=65, out=Path(folder))
