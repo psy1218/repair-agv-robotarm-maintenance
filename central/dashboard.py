@@ -4,9 +4,6 @@ try:
 except ImportError:
     from PySide6 import QtCore, QtWidgets, QtGui
 
-from common.constants import TASKS
-from common.mqtt import PREFIX
-
 
 def attach_web(window, source, port):
     if not port:
@@ -42,9 +39,6 @@ class Dashboard(QtWidgets.QWidget):
         self.setWindowTitle("RE:PAIR   /   SIMULATION")
         self.resize(800, 540)
         layout = QtWidgets.QVBoxLayout(self)
-        self.summary = QtWidgets.QLabel()
-        self.summary.setTextFormat(QtCore.Qt.PlainText)
-        self.summary.setWordWrap(True)
         self.touch = Touch(self, layout)
         signals.link.connect(self.link)
         signals.message.connect(self.message)
@@ -74,33 +68,7 @@ class Dashboard(QtWidgets.QWidget):
     def refresh(self):
         m = self.model
         m.tick()
-        a = m.agv or m.retained.get(PREFIX + "status", {})
-        availability = m.retained.get(PREFIX + "availability", {}).get("status", "-")
-        lines = [
-            "{} {}    AGV {}    중앙 제어 {}".format(self.transport,
-                "연결" if m.connected else "끊김", m.boot or "실시간 연결 대기 (retain {})".format(availability),
-                m.control),
-            "AGV-01    {}    {}    {}    {}".format(
-                a.get("mode", "-"), a.get("current_area", "-"), a.get("state", "-"),
-                "LIVE" if m.agv and m.fresh(a) else "미확인"),
-        ]
-        for target in TASKS:
-            frame = m.equipment.get(target) or m.retained.get("repair/equipment/" + target + "/status", {})
-            lines.append("{}    {}    {}    유효 {}    {}    수신 {}".format(
-                target, m.sensor_source(target), frame.get("status", "-"), frame.get("sensor_valid", "-"),
-                str(frame.get("sensor_data", {}))[:100], m.received.get(target, "실시간 수신 대기")))
-        task = "VERIFY 발행 · AGV IDLE 대기" if m.wait_idle_until is not None else "-"
-        if m.active:
-            task = "{} {} {} {}".format(m.active["equipment_id"], m.active["task_id"][:8],
-                                        m.stage, "ACK 확인" if m.acked else "ACK 대기")
-        lines.append("작업    " + task)
-        lines.append("대기    " + " → ".join(t["equipment_id"] for t in m.queue))
-        self.summary.setText("\n\n".join(lines))
         self.touch.update(self.transport)
-        from central.touch import korean
-        log = "\n".join(line[:9] + korean(line[9:]) for line in reversed(m.log))
-        if self.events.toPlainText() != log:
-            self.events.setPlainText(log)
 
     def closeEvent(self, event):
         self.timer.stop()

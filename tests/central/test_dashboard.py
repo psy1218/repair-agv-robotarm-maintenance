@@ -48,21 +48,21 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(c.boot, "b")
         self.assertEqual(len(client.subscribe.call_args.args[0]), len(TOPICS) - 1)
         window.refresh()
-        self.assertIn("AGV b", window.summary.text())
+        self.assertIn("통신 연결", window.events.toPlainText())
         from simulator.equipment import Equipment
         sensor = Equipment("EQ-01", "esp")
         status, _ = sensor.sample("FAULT", True, stamp(c.utc()), {})
         topic = "repair/equipment/EQ-01/status"
         signals.message.emit(topic, json.dumps(status).encode(), True)
         window.refresh()
-        self.assertIn("EQ-01    RETAIN", window.summary.text())
+        self.assertEqual(c.sensor_source("EQ-01"), "RETAIN")
         signals.message.emit(topic, json.dumps(status).encode(), False)
         window.refresh()
-        self.assertIn("EQ-01    LIVE", window.summary.text())
+        self.assertEqual(c.sensor_source("EQ-01"), "LIVE")
         original_utc = c.utc
         c.utc = lambda: original_utc() + 11
         window.refresh()
-        self.assertIn("EQ-01    STALE", window.summary.text())
+        self.assertEqual(c.sensor_source("EQ-01"), "STALE")
         c.utc = original_utc
         buttons = {b.text(): b for b in window.findChildren(QtWidgets.QPushButton)}
         window.touch.pad.press("LEFT")

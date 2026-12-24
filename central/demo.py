@@ -18,6 +18,7 @@ class Demo:
 
     def __init__(self, database=":memory:"):
         cfg = json.loads(Path(__file__).with_name("config.example.json").read_text(encoding="utf8"))
+        del cfg["real_task_sec"], cfg["real_verify_sec"]  # The simulated AGV is quick.
         self.model = Central(cfg, self.publish, database)
         self.sequence = 0
         self.readings = Readings()

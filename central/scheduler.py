@@ -6,12 +6,23 @@ from collections import deque
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from central import floor
 from common.constants import TASKS
 from common.mqtt import PREFIX, TOPICS, decode
 
 
 def stamp(seconds):
     return datetime.fromtimestamp(seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+JOINTS = ("base", "shoulder", "elbow", "gripper")
+MOVES = ("FORWARD", "BACKWARD", "LEFT", "RIGHT")
+# command: (joint, sign). ARM_HOME moves every joint to 0.
+JOG = dict(ARM_LEFT=("base", 1), ARM_RIGHT=("base", -1), ARM_UP=("shoulder", 1), ARM_DOWN=("shoulder", -1),
+           ARM_FORWARD=("elbow", 1), ARM_BACKWARD=("elbow", -1), GRIP_OPEN=("gripper", 1), GRIP_CLOSE=("gripper", -1))
+
+
+AHEAD = 2  # Seconds.
 
 
 class Central:
@@ -26,7 +37,7 @@ class Central:
                         "(event TEXT PRIMARY KEY, task TEXT, target TEXT, detected TEXT, state TEXT)")
         with self.db:
             columns = {row[1] for row in self.db.execute("PRAGMA table_info(events)")}
-            for column in ("started", "ended", "reason", "mode"):
+            for column in ("started", "ended", "reason", "mode", "proof", "skip"):
                 if column not in columns:
                     self.db.execute("ALTER TABLE events ADD COLUMN " + column + " TEXT")
             self.db.execute("UPDATE events SET state='ABORTED', ended=?, reason='central restart' "
@@ -44,8 +55,13 @@ class Central:
         self.wait_idle_until = None
         self.idle_after = None
         self.connected = self.idle = False
+        self.parked = None  # Real AGV that the mock one replaced. It may come back with the same boot_id.
+        self.drops = 0  # Lost broker connections since the start. Display only.
         self.control = "AUTO"
         self.hold_reason = None
+        self.place, self.trail, self.told = None, deque(maxlen=400), set()
+        self.arm = None  # Last reported joint angles. Display only.
+        self.scene = 0  # Layout shown on the map. Display only.
 
     def hold(self, reason):
         """Keep the first cause: later events are usually its consequences."""
@@ -60,15 +76,16 @@ class Central:
     def history(self):
         if self.history_version != self.db.total_changes:
             rows = self.db.execute(
-                "SELECT task,target,detected,started,ended,state,reason,mode,"
+                "SELECT task,target,detected,started,ended,state,reason,mode,proof,"
                 "CAST(strftime('%s',ended)-strftime('%s',started) AS INTEGER) "
                 "FROM events ORDER BY rowid DESC LIMIT 50")
             self.recent = []
-            for task, target, detected, start, end, state, reason, mode, duration in rows:
+            for task, target, detected, start, end, state, reason, mode, proof, duration in rows:
                 code, action = TASKS[target]
                 self.recent.append(dict(task=task, target=target, code=code, action=action,
                                         detected=detected, started=start, ended=end, state=state,
-                                        reason=reason, mode=mode, seconds=duration))
+                                        reason=reason, mode=mode, seconds=duration,
+                                        proof=json.loads(proof or "{}")))
             self.history_version = self.db.total_changes
         return self.recent
 
@@ -79,15 +96,21 @@ class Central:
                                  "date(detected,'localtime')=? AND target=COALESCE(?,target)",
                                  (today, target)).fetchone()[0]
         done, closed, seconds = self.db.execute(
-            "SELECT SUM(state='COMPLETED'), COUNT(*), AVG(CASE WHEN state='COMPLETED' THEN "
+            "SELECT SUM(state='COMPLETED'), COUNT(*), AVG(CASE WHEN state='COMPLETED' AND skip IS NULL THEN "
             "strftime('%s',ended)-strftime('%s',detected) END) FROM events "
             "WHERE state IN ('COMPLETED','FAILED','ABORTED') AND date(ended,'localtime')=? "
             "AND target=COALESCE(?,target)", (today, target)).fetchone()
         return dict(faults=faults, done=done or 0, rate=round(100*done/closed) if closed else None,
                     seconds=None if seconds is None else round(seconds))
 
+    def restart_average(self):
+        """Average recovery starts again. Every task stays in the history, and a running one still counts."""
+        with self.db:
+            self.db.execute("UPDATE events SET skip='1' WHERE state IN ('COMPLETED','FAILED','ABORTED')")
+
     def link(self, connected):
         if not connected and self.connected:
+            self.drops += 1
             self.hold("MQTT disconnected")
             for task in self.queue:
                 self.save(task, "ABORTED", "MQTT disconnected")
@@ -105,8 +128,72 @@ class Central:
         if self.active:
             self.finish("ABORTED", reason)
 
+    def position(self):
+        """Newest reported position, or None. Display only: no decision uses it."""
+        p = self.place
+        return p if p and self.connected and self.clock()-p["at"] <= 3 else None
+
+    def angles(self):
+        """Newest reported joint angles in degrees, or None."""
+        a = self.arm
+        return a["deg"] if a and self.connected and self.clock()-a["at"] <= 3 else None
+
+    def arm_reading(self, data):
+        values = data["arm_deg"]
+        if not isinstance(values, dict) or set(values) != set(JOINTS) or any(
+                isinstance(v, bool) or not isinstance(v, (int, float)) or not abs(v) <= 360 for v in values.values()):
+            raise ValueError("arm_deg needs base, shoulder, elbow and gripper")
+        self.arm = dict(deg=values, at=self.clock())
+
+    def moving(self):
+        """The layout may only change while nothing drives."""
+        a = self.agv
+        return bool(self.active or self.queue or a and self.connected and self.fresh(a) and a["state"] != "IDLE")
+
+    def choose_scene(self, number):
+        if number not in range(len(floor.SCENES)) or self.moving():
+            return False
+        self.scene = number
+        self.trail.clear()
+        self.record(f"구역 맵 · 시나리오 {floor.SCENES[number]["number"]}")
+        return True
+
+    def telemetry(self, frame):
+        mock, now, old = frame["boot_id"].startswith("mock-"), self.clock(), self.place
+        if old and now-old["at"] <= 3 and mock and not old["mock"]:
+            return  # The real vehicle is reporting, so the mock one is not drawn.
+        if old and old["boot"] == frame["boot_id"] and frame["sequence"] <= old["sequence"]:
+            return
+        if not frame["sensor_valid"]:
+            if old and old["boot"] == frame["boot_id"]:
+                self.place = None
+            return
+        data = frame["sensor_data"]
+        if "arm_deg" in data:
+            try:
+                self.arm_reading(data)
+            except ValueError as exc:
+                self.tell_once("Rejected " + str(exc))  # The position in the same message is still good.
+            if "x_cm" not in data and "y_cm" not in data:
+                return
+        x, y, heading = floor.reading(data)
+        if old and old["mock"] != mock:
+            self.trail.clear()
+        elif self.trail and (not old or now-old["at"] > 3 or abs(x-old["x"])+abs(y-old["y"]) > 40):
+            self.trail.append(None)  # A gap or a correction is not a driven line.
+        self.trail.append((x, y))
+        self.place = dict(x=x, y=y, heading=heading, boot=frame["boot_id"], sequence=frame["sequence"], mock=mock, at=now)
+
+    def tell_once(self, text):
+        """Twice a second would push everything else out of the log."""
+        if text not in self.told and len(self.told) < 20:
+            self.told.add(text)
+            self.record(text)
+
     def fresh(self, frame):
-        return stamp(self.utc() - self.cfg["fresh_sec"]) <= frame["timestamp"] <= stamp(self.utc())
+        """The AGV clock may run a little ahead. A result is sent once, so it must not be lost for that."""
+        ahead = AHEAD if "agv_id" in frame else 0
+        return stamp(self.utc() - self.cfg["fresh_sec"]) <= frame["timestamp"] <= stamp(self.utc() + ahead)
 
     def sensor_source(self, target):
         if target in self.equipment:
@@ -119,7 +206,8 @@ class Central:
         try:
             frame = decode(topic, payload, self.mode, retained)
         except (ValueError, RecursionError) as exc:
-            self.record("Rejected " + str(exc))
+            text = "Rejected " + str(exc)
+            self.tell_once(text) if topic == PREFIX + "telemetry" else self.record(text)
             return
         kind = TOPICS[topic][0]
         if retained:
@@ -128,6 +216,15 @@ class Central:
         if not self.connected:
             return
         self.check_timeout()
+        if kind == "telemetry":
+            try:
+                if self.fresh(frame):
+                    self.telemetry(frame)
+                else:
+                    self.tell_once("AGV position has a wrong clock")
+            except ValueError as exc:
+                self.tell_once("Rejected " + str(exc))
+            return
         if kind == "availability":
             # LWT timestamps can predate the entire session.
             boot = frame["boot_id"]
@@ -135,9 +232,13 @@ class Central:
                 if boot == self.boot:
                     self.reset_agv("LWT")
                     self.record("AGV offline")
+                    if boot.startswith("mock-"):
+                        self.retired_agv.discard(self.parked)  # The real AGV kept running behind the mock one.
             elif self.fresh(frame) and self.boot != boot and boot not in self.retired_agv:
                 if self.last_boot and self.last_boot != boot:
                     self.retired_agv.add(self.last_boot)
+                    if boot.startswith("mock-") and not self.last_boot.startswith("mock-"):
+                        self.parked = self.last_boot
                 if self.boot:
                     self.reset_agv("AGV reboot")
                 self.boot = self.last_boot = boot
@@ -158,6 +259,8 @@ class Central:
         old = self.equipment.get(target)
         if (target, boot) in self.retired:
             return
+        if target in self.cfg.get("external", ()) and boot.startswith("mock-"):
+            return  # A request to the real board. Only the board reports this equipment.
         if old:
             if frame["timestamp"] < old["timestamp"]:
                 return
@@ -176,16 +279,21 @@ class Central:
         task = self.active
         if not task or target != task["equipment_id"]:
             return
+        proof, data = task["proof"], frame["sensor_data"]
+        if frame["sensor_valid"] and data.get("reset") == 1:
+            proof.setdefault("reset", frame["timestamp"])
         if frame.get("event_id", task["event_id"]) != task["event_id"]:
             self.stop("fault changed")
         elif (self.success and frame["sensor_valid"] and frame["status"] == "NORMAL"
               and frame["timestamp"] > self.success and boot == task["boot_id"]
               and frame["sequence"] > task["sequence"]):
+            proof["normal"] = frame["timestamp"]
             self.verify(True)
 
     def enqueue(self, frame):
         target = frame["equipment_id"]
-        task = dict(frame, task_id=uuid4().hex)
+        # Times the equipment and the AGV reported. The decision itself does not use them.
+        task = dict(frame, task_id=uuid4().hex, proof=dict(fault=frame["timestamp"]))
         busy = any(t and t["equipment_id"] == target for t in self.queue + [self.active])
         state = "SUPPRESSED" if busy else "QUEUED"
         with self.db:
@@ -201,8 +309,8 @@ class Central:
     def save(self, task, state, reason=None):
         field = "started" if state == "DISPATCHED" else "ended"
         with self.db:
-            self.db.execute(f"UPDATE events SET state=?, {field}=?, reason=? WHERE event=?",
-                            (state, stamp(self.utc()), reason, task["event_id"]))
+            self.db.execute(f"UPDATE events SET state=?, {field}=?, reason=?, proof=? WHERE event=?",
+                            (state, stamp(self.utc()), reason, json.dumps(task["proof"]), task["event_id"]))
         self.record(task["equipment_id"] + " " + state + " " + task["task_id"][:8])
 
     def ready(self):
@@ -258,7 +366,7 @@ class Central:
                 return
             if frame["task_id"] == task["task_id"]:
                 self.acked = True
-                self.deadline = self.clock() + self.cfg["task_sec"]
+                self.deadline = self.clock() + self.allowed("task_sec")
                 self.record("ACK")
         if self.acked and frame["task_id"] != task["task_id"]:
             self.stop("AGV task mismatch")
@@ -289,10 +397,16 @@ class Central:
             self.hold(frame["message"])
             self.finish(frame["result"], frame["message"])
         elif not self.success:
-            self.success = frame["timestamp"]
+            self.success = self.active["proof"]["work"] = frame["timestamp"]
+            self.active["proof"]["mock_agv"] = self.boot.startswith("mock-")
             self.stage = "VERIFYING"
-            self.deadline = self.clock() + self.cfg["verify_sec"]
+            self.deadline = self.clock() + self.allowed("verify_sec")
             self.record("VERIFYING")
+
+    def allowed(self, name):
+        """The real AGV is slow, and it hides the EQ-02 window until it has moved away. The mock one waits by itself."""
+        value = self.cfg[name] if self.boot.startswith("mock-") else self.cfg.get("real_" + name, self.cfg[name])
+        return value[self.active["equipment_id"]] if isinstance(value, dict) else value
 
     def check_timeout(self):
         if self.wait_idle_until is not None and self.clock() >= self.wait_idle_until:
@@ -348,7 +462,7 @@ class Central:
 
     def move(self, direction):
         if (self.control != "MANUAL" or not self.ready() or self.active
-                or direction not in ("FORWARD", "BACKWARD", "LEFT", "RIGHT")):
+                or direction not in MOVES + tuple(JOG) + ("ARM_HOME",)):
             self.record("Manual move blocked")
             return False
         self.idle = False

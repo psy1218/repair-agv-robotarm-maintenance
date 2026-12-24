@@ -48,7 +48,12 @@ class Wire(unittest.TestCase):
         auto = dict(self.cmd, **command(), event_id="e", arg_string="EQ-02")
         self.check(topic, auto)
         self.check(topic, dict(auto, cmd_string="VERIFY", recovered=True))
-        self.check(topic, dict(self.cmd, cmd_string="FORWARD"))
+        for action in ("FORWARD", "ARM_LEFT", "ARM_BACKWARD", "GRIP_OPEN", "ARM_HOME"):
+            self.check(topic, dict(self.cmd, cmd_string=action))
+            with self.assertRaises(ValueError):
+                self.check(topic, dict(self.cmd, cmd_string=action, expires_at=STAMP))
+        with self.assertRaises(ValueError):
+            self.check(topic, dict(self.cmd, cmd_string="ARM_SPIN"))
         for action in ("STOP", "ABORT"):
             self.check(topic, dict(self.cmd, cmd_string=action, expires_at=STAMP))
         for data in [dict(auto, error_code="E201"), dict(auto, execution_mode="REAL"),

@@ -240,7 +240,7 @@ class Page(Canvas):
         self.ask("reference")
 
 
-def attach(window, feed, layout):
+def add_page(window, layout, name, build):
     """The page replaces the tabs only, so the header and STOP stay on screen."""
     tabs = window.touch.tabs
 
@@ -250,14 +250,19 @@ def attach(window, feed, layout):
 
     def enter():
         tabs.hide()
-        page.show_mode("list")
         page.show()
 
-    page = Page(window.model, feed, leave)
+    page = build(leave)
     page.hide()
     layout.addWidget(page, 1)
     window.touch.painted.append(page)
-    button = W.QPushButton("카메라 설정")
+    button = W.QPushButton(name)
     button.clicked.connect(lambda checked=False: enter())
     window.touch.rows["EQ-02"].insertWidget(1, button)
+    return page, button
+
+
+def attach(window, feed, layout):
+    page, button = add_page(window, layout, "카메라 설정", lambda leave: Page(window.model, feed, leave))
+    button.clicked.connect(lambda checked=False: page.show_mode("list"))
     return page, button
