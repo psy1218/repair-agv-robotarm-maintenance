@@ -27,14 +27,9 @@ SSAFY 16기 서울 20반 임베디드 관통 프로젝트 · 2026년 11월 ~ 12�
 
 ## 시스템 구조
 
-```mermaid
-flowchart LR
-    E1["설비 1<br/>ESP32 · 버튼 · LED"] <-->|MQTT| C["중앙 관제<br/>Raspberry Pi 5 · 터치 LCD"]
-    E2["설비 2<br/>Raspberry Pi · 카메라"] -->|HTTP 영상 · 오염도| C
-    C <-->|MQTT 명령 · 상태 · 결과| A["AGV<br/>Jetson Nano JETANK · 로봇팔"]
-    A -.->|버튼 누르기| E1
-    A -.->|창 닦기| E2
-```
+![관제가 설비 1, AGV와 MQTT로, 설비 2와 HTTP로 연결된 구조](docs/images/architecture.png)
+
+파란 실선은 통신, 주황 점선은 로봇이 직접 하는 작업입니다.
 
 | 부분 | 기술 |
 |---|---|
